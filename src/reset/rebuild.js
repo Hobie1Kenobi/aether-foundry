@@ -14,6 +14,7 @@
 const fs = require("fs");
 const path = require("path");
 const hosts = require("../xrpl-hosts");
+const { RESET_MAX_LEDGER } = require("../director/ledger-era");
 const A = require("./accounts");
 
 const ROOT = path.resolve(__dirname, "../..");
@@ -22,8 +23,6 @@ const PRE = path.join(DIR, "pre-reset-snapshot.json");
 const LOG = path.join(DIR, "rebuild-log.jsonl");
 const SECRETS = process.env.AETHER_SECRETS || "/workspace/aether-foundry-secrets/.env";
 const FAUCET = "https://faucet.altnet.rippletest.net/accounts";
-const RESET_MAX_LEDGER = 5000000; // pre-reset validated ledger was ~22.55M
-
 const byId = Object.fromEntries([...A.HOUSE, ...A.AUX].map((a) => [a.id, a]));
 const hex = (s) => Buffer.from(s, "utf8").toString("hex").toUpperCase();
 const AETH = (value) => ({ currency: A.AETH_HEX, issuer: byId.W0.address, value: String(value) });

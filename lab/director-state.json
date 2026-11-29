@@ -3,7 +3,7 @@
   "kind": "aether.director-state",
   "source": "director:snapshot",
   "timezone": "America/Chicago",
-  "updated_at": "2026-11-25T11:30:51-06:00",
+  "updated_at": "2026-11-29T10:56:09-06:00",
   "last_session_id": "2026-09-28-day7-band-bc",
   "networks": {
     "xrpl_testnet": {
@@ -12,10 +12,10 @@
       "http": "https://testnet.xrpl-labs.com",
       "ws": "wss://testnet.xrpl-labs.com",
       "explorer": "https://testnet.xrpl.org",
-      "validated_ledger_index": 22606745,
+      "validated_ledger_index": 95029,
       "reserve_base_drops": "1000000",
       "reserve_inc_drops": "200000",
-      "server_build": "3.5.0-rc5"
+      "server_build": "3.4.1"
     },
     "xahau_testnet": {
       "label": "Xahau Testnet",
@@ -23,7 +23,7 @@
       "http": "https://xahau-test.net",
       "ws": "wss://xahau-test.net",
       "explorer": "https://xahau-testnet.xrpl.org",
-      "validated_ledger_index": 14375231,
+      "validated_ledger_index": 14489184,
       "reserve_base_drops": "1000000",
       "reserve_inc_drops": "200000",
       "server_build": "2026.10.16-tmp-dev"
@@ -34,70 +34,70 @@
       "role": "TREASURY",
       "network": "xrpl_testnet",
       "address": "rJ9WRLiHuB6STbRCUqRKVsqKDbrGAbEbVs",
-      "balance_drops": "97989868",
-      "spendable_drops": "96589868",
+      "balance_drops": "99999904",
+      "spendable_drops": "98599904",
       "owner_count": 2,
-      "sequence": 21093723,
+      "sequence": 14078,
       "regular_key": null
     },
     "W1": {
       "role": "MARKET",
       "network": "xrpl_testnet",
       "address": "rsi9kh9Pdkrn16sABjg8yGqZLVuT1qphzS",
-      "balance_drops": "49036270",
-      "spendable_drops": "46036270",
-      "owner_count": 10,
-      "sequence": 21093751,
+      "balance_drops": "48016587",
+      "spendable_drops": "46616587",
+      "owner_count": 2,
+      "sequence": 14075,
       "regular_key": "rDyiGKuMgL2F8S7TjB6m6Wg1pLg5KDPJYY"
     },
     "W2": {
       "role": "ATELIER",
       "network": "xrpl_testnet",
       "address": "rLBKyi1NKoXmMXUHPH4ZFZLUKyXfUywKEw",
-      "balance_drops": "124019489",
-      "spendable_drops": "122419489",
-      "owner_count": 3,
-      "sequence": 21093764,
+      "balance_drops": "99999964",
+      "spendable_drops": "98599964",
+      "owner_count": 2,
+      "sequence": 14080,
       "regular_key": "rNNzhkcScozB7Nzv3cWCZAEnu6MMC64rmy"
     },
     "W3": {
       "role": "CHANNELS",
       "network": "xrpl_testnet",
       "address": "rB6tyDtACcaihvoHKocuA5snG8H7Hn43Fw",
-      "balance_drops": "105920877",
-      "spendable_drops": "104720877",
-      "owner_count": 1,
-      "sequence": 21093789,
+      "balance_drops": "99999988",
+      "spendable_drops": "98999988",
+      "owner_count": 0,
+      "sequence": 14083,
       "regular_key": "rJRxr1E1Dzz5TXJsCHhwQAm4qS68Y73dQj"
     },
     "W4": {
       "role": "ESCROW",
       "network": "xrpl_testnet",
       "address": "ra9X6T4Fk9qfD8ncKczHaG5GdkYcLcD5pN",
-      "balance_drops": "108009868",
-      "spendable_drops": "106209868",
-      "owner_count": 4,
-      "sequence": 21093773,
+      "balance_drops": "99999976",
+      "spendable_drops": "98799976",
+      "owner_count": 1,
+      "sequence": 14089,
       "regular_key": "rfXBxqPjprj1J5Ekq5v82D3BDqRm7ms7p2"
     },
     "W5": {
       "role": "R&D",
       "network": "xrpl_testnet",
       "address": "rGpUbsnEjtUijR2WaUGn5W1yDWQ2S9RgKQ",
-      "balance_drops": "100007260",
-      "spendable_drops": "97807260",
-      "owner_count": 6,
-      "sequence": 21093913,
+      "balance_drops": "99999976",
+      "spendable_drops": "98799976",
+      "owner_count": 1,
+      "sequence": 14094,
       "regular_key": "rav5cYVarjSaXeeqCbsghMmmVGcJWB5y7Q"
     },
     "W6": {
       "role": "GRANTS",
       "network": "xrpl_testnet",
       "address": "rfnqxYQWKsVGFuWLjky41puXHJkT2v8yTf",
-      "balance_drops": "88009026",
-      "spendable_drops": "87009026",
+      "balance_drops": "99999988",
+      "spendable_drops": "98999988",
       "owner_count": 0,
-      "sequence": 21093757,
+      "sequence": 14097,
       "regular_key": "rGjdFjMz577GF4uvb4N9ayCqP5Q74kwVq5"
     },
     "W7": {
@@ -210,12 +210,12 @@
     "walk_in_offer": {
       "account": "rLBKyi1NKoXmMXUHPH4ZFZLUKyXfUywKEw",
       "status": "open",
-      "offer_id": "CEAC38D14EBB2B544E59D78084ECAE1D52486BA29C53D248717CD42DB159654F",
-      "nftoken_id": "000803E8D25E64BC6D436EA502CE71902FE64120C571FCF1E1248CC60141DD5E",
+      "offer_id": "AE9CC8F126B7A5F23B36A3662AC8F53B7C300D173A8F517BB3DCBD3A1DC46D5B",
+      "nftoken_id": "000803E8D25E64BC6D436EA502CE71902FE64120C571FCF1332EB6A6000036FE",
       "amount_drops": "10000000",
       "offer_count": 1,
       "pack_offer_id": "08F7769F074C8C80C4DD6A691D2CEE3A3996458D845DA3C15F62BBAF699421B0",
-      "ledger_index": 22606745
+      "ledger_index": 95030
     },
     "amm": {
       "account": "r38vkKCnm1rewThLdzuhfNSzcZJkMgVUhi",
@@ -223,7 +223,7 @@
       "amount_xrp_drops": "51783389",
       "lp_token_currency": "0330E60FAE706EAD2C7D511D790B07A6F3B89931",
       "trading_fee": 500,
-      "ledger_index": 22606745
+      "ledger_index": 95030
     },
     "w0_signer_list": {
       "account": "rJ9WRLiHuB6STbRCUqRKVsqKDbrGAbEbVs",
@@ -249,8 +249,8 @@
       ],
       "matches_h1": true,
       "master_disabled": false,
-      "previous_txn_id": "EDD27C458D314602E6059D8351D2DDA322A5E4BD1FD55602B3D2E667EA970299",
-      "ledger_index": 22606745
+      "previous_txn_id": "7128AA6EC6C5DCF9DD28918C83DEAA0641511D0FF3E65E11C560A5393EF03747",
+      "ledger_index": 95030
     },
     "regular_keys": {
       "matches_pack": true,
@@ -295,7 +295,7 @@
     },
     "batch": {
       "atomic_enabled": true,
-      "ticket_batch_enabled": true,
+      "ticket_batch_enabled": false,
       "amendments": [
         {
           "name": "BatchV1_1",
@@ -312,13 +312,13 @@
         {
           "name": "TicketBatch",
           "hash": "955DF3FA5891195A9DAEFA1DDC6BB244B545DDE1BAA84CBB25D5F12A8DA68A0C",
-          "enabled": true,
+          "enabled": false,
           "supported": true
         }
       ]
     },
-    "aeth_outstanding": "10100",
-    "testnet_nav_spendable_drops": "660792658",
+    "aeth_outstanding": "10000",
+    "testnet_nav_spendable_drops": "639416383",
     "w7_hook": {
       "account": "r9YjdAzgL4hHvqDUeb4sTf4yF2MDQ5kq7h",
       "hook_hash": "B9B6A6D5DDCF4212CC046217500AB3D90D54C7E63684F98E7991F4EBA9BC6C09",
@@ -326,7 +326,7 @@
       "previous_txn_id": "7DBFE10ECFFDB2ACE8D83CA570ECF64F64712DBDE962B9C6756F83E655273447",
       "pack_hook_hash": "B9B6A6D5DDCF4212CC046217500AB3D90D54C7E63684F98E7991F4EBA9BC6C09",
       "matches_pack": true,
-      "ledger_index": 14375232
+      "ledger_index": 14489184
     }
   },
   "probes": {
