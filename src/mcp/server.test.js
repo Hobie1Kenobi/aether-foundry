@@ -8,6 +8,7 @@ const path = require("path");
 const { spawn } = require("node:child_process");
 const tools = require("./tools");
 const server = require("./server");
+const { isolatedEnv } = require("../test-support/child-harness");
 
 const ROOT = path.resolve(__dirname, "..", "..");
 const SENTINEL = "mcp-forbidden-value-9f3c";
@@ -356,7 +357,7 @@ describe("read tools", () => {
 describe("stdio", () => {
   it("lists tools and rejects a forbidden argument on the wire", async () => {
     const child = spawn(process.execPath, [path.join(ROOT, "src", "mcp", "server.js")], {
-      env: { ...process.env, MCP_SIGN: "off" },
+      env: isolatedEnv({ MCP_SIGN: "off" }),
       stdio: ["pipe", "pipe", "pipe"],
     });
     let stdout = "";

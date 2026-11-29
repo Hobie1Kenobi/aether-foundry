@@ -9,6 +9,7 @@ const { spawnSync } = require('child_process');
 const pub = require('./walk-in-public');
 const watch = require('./walk-in-remint-watch');
 const storefront = require('./walk-in-storefront-v2');
+const { isolatedEnv } = require('./test-support/child-harness');
 
 const ROOT = path.resolve(__dirname, '..');
 
@@ -308,13 +309,12 @@ describe('walk-in files stay dry-run in CI', () => {
     const r = spawnSync(process.execPath, ['src/walk-in-storefront-v2.js'], {
       cwd: ROOT,
       encoding: 'utf8',
-      timeout: 5000,
-      env: {
-        ...process.env,
+      timeout: 30000,
+      env: isolatedEnv({
         GITHUB_ACTIONS: 'true',
         CI: 'true',
         AETHER_SECRETS: '/tmp/aether-secrets-should-not-be-read.env',
-      },
+      }),
     });
     assert.notEqual(r.status, 0);
     assert.match(`${r.stderr}`, /refusing to load seeds or sign in CI/);

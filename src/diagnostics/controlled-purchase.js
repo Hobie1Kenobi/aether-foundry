@@ -34,9 +34,21 @@ const ATTEMPT_FILE = "diagnostic-attempt.jsonl";
 const LOCK_DIR = "diagnostic-attempt.lock";
 const MUTEX_DIR = "diagnostic-attempt.mutex";
 
+// XRPL seeds are standalone base58 tokens: ed25519 seeds start with "sEd",
+// secp256k1 family seeds are "s" + 28 characters. A seed is matched only where
+// it starts a token, so a classic address that merely contains "sEd" in the
+// middle (about 1 in 19,000 random addresses) is not mistaken for a secret.
+const B58 = "1-9A-HJ-NP-Za-km-z";
+const ED25519_SEED = new RegExp(`(?<![${B58}])sEd[${B58}]{15,}`);
+const FAMILY_SEED = new RegExp(`(?<![${B58}])s[${B58}]{28}(?![${B58}])`);
+
+function containsSeed(text) {
+  return ED25519_SEED.test(text) || FAMILY_SEED.test(text);
+}
+
 function assertPublic(report) {
   const text = JSON.stringify(report);
-  if (/sEd[1-9A-HJ-NP-Za-km-z]{15,}/.test(text) || text.includes("signedTxBlob") || text.includes("PAYMENT-SIGNATURE")) {
+  if (containsSeed(text) || text.includes("signedTxBlob") || text.includes("PAYMENT-SIGNATURE")) {
     throw coded("diagnostic report contains a signed blob or secret", "REDACT");
   }
   return report;
@@ -779,6 +791,8 @@ if (require.main === module) {
 
 module.exports = {
   PHRASE,
+  assertPublic,
+  containsSeed,
   REAUTHORIZE_PHRASE,
   PERMANENT_HOLD,
   officialScheme,

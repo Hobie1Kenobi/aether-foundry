@@ -19,6 +19,7 @@ const { createOutcome } = require("./dex/proof");
 const { LABS } = require("../missions/reconcile-endpoint");
 const { tick } = require("./worker");
 const { axelarAdapter, PERMANENT_HOLD } = require("./capabilities");
+const { isolatedEnv } = require("../test-support/child-harness");
 
 const TOKEN = "mission-internal-16";
 const NOW = "2026-11-08T18:00:00.000Z";
@@ -866,7 +867,7 @@ describe("dex adapter", () => {
     assert.equal(fs.existsSync(path.join(extract, "src/time/rippleEpoch.js")), true);
     const required = spawnSync(process.execPath, ["-e", "const oracle = require('./src/business/dex/oracle.js'); if (typeof oracle.tick !== 'function' || oracle.DOCUMENT_ID !== 2) process.exit(1);"], {
       cwd: extract,
-      env: Object.assign({}, process.env, { NODE_PATH: path.resolve(__dirname, "..", "..", "node_modules") }),
+      env: isolatedEnv({ NODE_PATH: path.resolve(__dirname, "..", "..", "node_modules") }),
       encoding: "utf8",
     });
     assert.equal(required.status, 0, required.stderr);

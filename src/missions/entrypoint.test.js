@@ -13,6 +13,7 @@ const { control, view, blockMission, startMission, signedClaimMayRelease } = req
 const { beginSubmit, notePresign, releaseUnsignedClaim, releasePrepared, releasePassedWindow } = require("./submit");
 const { retryPreSignFee } = require("./retry-fee");
 const deskFold = require("../../web/lib/mission-fold");
+const { isolatedEnv, freePort, waitForHealth } = require("../test-support/child-harness");
 
 const FOREIGN = "rQsPPdwiBeVDqsdDnFcVmu7xTVHMjXRFqN";
 const REVIEWED = "rDbkEYdqLHcnWAHAVFwhH6KM6puCPbXNgs";
@@ -54,11 +55,7 @@ function item(id, resource, payTo, now, amount) {
 }
 
 function childEnv(extra) {
-  const env = Object.assign({}, process.env);
-  for (const key of ["FOUNDRY_MISSION_HOME", "FOUNDRY_MISSION_LEDGER", "FOUNDRY_MISSION_DISCOVERY", "FOUNDRY_MISSION_ALLOWLIST", "FOUNDRY_W1_DEX_ACCOUNT_FILE"]) {
-    delete env[key];
-  }
-  return Object.assign(env, extra || {}, { CI: "", GITHUB_ACTIONS: "" });
+  return Object.assign(isolatedEnv(extra), { CI: "", GITHUB_ACTIONS: "" });
 }
 
 function runNode(args, env) {
@@ -152,11 +149,12 @@ describe("production worker entrypoint", () => {
       network_id: 1,
       items: [item("cand-deliver-01", resource, REVIEWED, now)],
     }));
+    const signerPort = await freePort();
     const signerEnv = {
       FOUNDRY_MISSION_HOME: home,
       FOUNDRY_MISSION_LEDGER: ledger,
       FOUNDRY_MISSION_SIGNER_TOKEN: TOKEN,
-      FOUNDRY_MISSION_SIGNER_PORT: "18788",
+      FOUNDRY_MISSION_SIGNER_PORT: String(signerPort),
       FOUNDRY_MISSION_EXECUTE: "yes",
       MISSION_XRPL_ADDRESS: wallet.address,
       MISSION_XRPL_SEED: wallet.seed,
@@ -166,23 +164,14 @@ describe("production worker entrypoint", () => {
       env: childEnv(signerEnv),
       stdio: ["ignore", "pipe", "pipe"],
     });
-    await new Promise((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error("signer did not listen")), 5000);
-      const wait = () => {
-        fetch("http://127.0.0.1:18788/health").then((res) => res.json()).then(() => {
-          clearTimeout(timer);
-          resolve();
-        }).catch(() => setTimeout(wait, 50));
-      };
-      wait();
-    });
+    await waitForHealth(signer, signerPort);
     const result = await runNode(["src/missions/worker.js", "--once"], childEnv({
       FOUNDRY_MISSION_HOME: home,
       FOUNDRY_MISSION_LEDGER: ledger,
       FOUNDRY_MISSION_WORKER: "yes",
       FOUNDRY_MISSION_EXECUTE: "yes",
       FOUNDRY_MISSION_SIGNER_TOKEN: TOKEN,
-      FOUNDRY_MISSION_SIGNER_PORT: "18788",
+      FOUNDRY_MISSION_SIGNER_PORT: String(signerPort),
       MISSION_XRPL_ADDRESS: wallet.address,
     }));
     signer.kill("SIGTERM");
@@ -226,13 +215,14 @@ describe("production worker entrypoint", () => {
       network_id: 1,
       items: [item("cand-ci-refuse-1", resource, REVIEWED, now)],
     }));
+    const signerPort = await freePort();
     const signer = spawn(process.execPath, ["src/missions/signer.js"], {
       cwd: ROOT,
-      env: Object.assign({}, process.env, {
+      env: isolatedEnv({
         FOUNDRY_MISSION_HOME: home,
         FOUNDRY_MISSION_LEDGER: ledger,
         FOUNDRY_MISSION_SIGNER_TOKEN: TOKEN,
-        FOUNDRY_MISSION_SIGNER_PORT: "18789",
+        FOUNDRY_MISSION_SIGNER_PORT: String(signerPort),
         FOUNDRY_MISSION_EXECUTE: "yes",
         MISSION_XRPL_ADDRESS: wallet.address,
         MISSION_XRPL_SEED: wallet.seed,
@@ -241,23 +231,14 @@ describe("production worker entrypoint", () => {
       }),
       stdio: ["ignore", "pipe", "pipe"],
     });
-    await new Promise((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error("signer did not listen")), 5000);
-      const wait = () => {
-        fetch("http://127.0.0.1:18789/health").then((res) => res.json()).then(() => {
-          clearTimeout(timer);
-          resolve();
-        }).catch(() => setTimeout(wait, 50));
-      };
-      wait();
-    });
-    const result = await runNode(["src/missions/worker.js", "--once"], Object.assign({}, process.env, {
+    await waitForHealth(signer, signerPort);
+    const result = await runNode(["src/missions/worker.js", "--once"], isolatedEnv({
       FOUNDRY_MISSION_HOME: home,
       FOUNDRY_MISSION_LEDGER: ledger,
       FOUNDRY_MISSION_WORKER: "yes",
       FOUNDRY_MISSION_EXECUTE: "yes",
       FOUNDRY_MISSION_SIGNER_TOKEN: TOKEN,
-      FOUNDRY_MISSION_SIGNER_PORT: "18789",
+      FOUNDRY_MISSION_SIGNER_PORT: String(signerPort),
       MISSION_XRPL_ADDRESS: wallet.address,
       CI: "true",
       GITHUB_ACTIONS: "true",
@@ -339,36 +320,28 @@ describe("production worker entrypoint", () => {
       network_id: 1,
       items: [item("cand-fee-headroom", resource, REVIEWED, now, "1737")],
     }));
+    const signerPort = await freePort();
     const signer = spawn(process.execPath, ["src/missions/signer.js"], {
       cwd: ROOT,
       env: childEnv({
         FOUNDRY_MISSION_HOME: home,
         FOUNDRY_MISSION_LEDGER: ledger,
         FOUNDRY_MISSION_SIGNER_TOKEN: TOKEN,
-        FOUNDRY_MISSION_SIGNER_PORT: "18790",
+        FOUNDRY_MISSION_SIGNER_PORT: String(signerPort),
         FOUNDRY_MISSION_EXECUTE: "yes",
         MISSION_XRPL_ADDRESS: wallet.address,
         MISSION_XRPL_SEED: wallet.seed,
       }),
       stdio: ["ignore", "pipe", "pipe"],
     });
-    await new Promise((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error("signer did not listen")), 5000);
-      const wait = () => {
-        fetch("http://127.0.0.1:18790/health").then((res) => res.json()).then(() => {
-          clearTimeout(timer);
-          resolve();
-        }).catch(() => setTimeout(wait, 50));
-      };
-      wait();
-    });
+    await waitForHealth(signer, signerPort);
     const result = await runNode(["src/missions/worker.js", "--once"], childEnv({
       FOUNDRY_MISSION_HOME: home,
       FOUNDRY_MISSION_LEDGER: ledger,
       FOUNDRY_MISSION_WORKER: "yes",
       FOUNDRY_MISSION_EXECUTE: "yes",
       FOUNDRY_MISSION_SIGNER_TOKEN: TOKEN,
-      FOUNDRY_MISSION_SIGNER_PORT: "18790",
+      FOUNDRY_MISSION_SIGNER_PORT: String(signerPort),
       MISSION_XRPL_ADDRESS: wallet.address,
       NODE_OPTIONS: `--require ${path.join(home, "preload.js")}`,
     }));
@@ -499,13 +472,14 @@ describe("production worker entrypoint", () => {
       network_id: 1,
       items: [item("cand-deliver-fail", resource, REVIEWED, now, "1737")],
     }));
+    const signerPort = await freePort();
     const signer = spawn(process.execPath, ["src/missions/signer.js"], {
       cwd: ROOT,
       env: childEnv({
         FOUNDRY_MISSION_HOME: home,
         FOUNDRY_MISSION_LEDGER: ledger,
         FOUNDRY_MISSION_SIGNER_TOKEN: TOKEN,
-        FOUNDRY_MISSION_SIGNER_PORT: "18791",
+        FOUNDRY_MISSION_SIGNER_PORT: String(signerPort),
         FOUNDRY_MISSION_EXECUTE: "yes",
         MISSION_XRPL_ADDRESS: wallet.address,
         MISSION_XRPL_SEED: wallet.seed,
@@ -514,23 +488,14 @@ describe("production worker entrypoint", () => {
       }),
       stdio: ["ignore", "pipe", "pipe"],
     });
-    await new Promise((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error("signer did not listen")), 5000);
-      const wait = () => {
-        fetch("http://127.0.0.1:18791/health").then((res) => res.json()).then(() => {
-          clearTimeout(timer);
-          resolve();
-        }).catch(() => setTimeout(wait, 50));
-      };
-      wait();
-    });
+    await waitForHealth(signer, signerPort);
     const result = await runNode(["src/missions/worker.js", "--once"], childEnv({
       FOUNDRY_MISSION_HOME: home,
       FOUNDRY_MISSION_LEDGER: ledger,
       FOUNDRY_MISSION_WORKER: "yes",
       FOUNDRY_MISSION_EXECUTE: "yes",
       FOUNDRY_MISSION_SIGNER_TOKEN: TOKEN,
-      FOUNDRY_MISSION_SIGNER_PORT: "18791",
+      FOUNDRY_MISSION_SIGNER_PORT: String(signerPort),
       MISSION_XRPL_ADDRESS: wallet.address,
       PROOF_FILE: proofFile,
       NODE_OPTIONS: `--require ${path.join(home, "preload.js")}`,
@@ -904,13 +869,14 @@ describe("real signer sequence and last ledger bounds", () => {
         return new Response(JSON.stringify({ result: { error: "txnNotFound" } }), { status: 200 });
       };
     `);
+    const signerPort = await freePort();
     const signer = spawn(process.execPath, ["src/missions/signer.js"], {
       cwd: ROOT,
       env: childEnv({
         FOUNDRY_MISSION_HOME: home,
         FOUNDRY_MISSION_LEDGER: ledger,
         FOUNDRY_MISSION_SIGNER_TOKEN: TOKEN,
-        FOUNDRY_MISSION_SIGNER_PORT: "18792",
+        FOUNDRY_MISSION_SIGNER_PORT: String(signerPort),
         FOUNDRY_MISSION_EXECUTE: "yes",
         MISSION_XRPL_ADDRESS: other.address,
         MISSION_XRPL_SEED: other.seed,
@@ -918,18 +884,9 @@ describe("real signer sequence and last ledger bounds", () => {
       }),
       stdio: ["ignore", "pipe", "pipe"],
     });
-    await new Promise((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error("signer did not listen")), 5000);
-      const wait = () => {
-        fetch("http://127.0.0.1:18792/health").then((res) => res.json()).then(() => {
-          clearTimeout(timer);
-          resolve();
-        }).catch(() => setTimeout(wait, 50));
-      };
-      wait();
-    });
+    await waitForHealth(signer, signerPort);
     async function post(tx) {
-      const res = await fetch("http://127.0.0.1:18792/sign", {
+      const res = await fetch(`http://127.0.0.1:${signerPort}/sign`, {
         method: "POST",
         headers: { "content-type": "application/json", authorization: `Bearer ${TOKEN}` },
         body: JSON.stringify({

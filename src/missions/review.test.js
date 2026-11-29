@@ -14,6 +14,7 @@ const { tick } = require("./worker");
 const ledgerWindow = require("./ledger-window");
 const serviceResult = require("./service-result");
 const policy = require("./policy");
+const { isolatedEnv, freePort, waitForHealth } = require("../test-support/child-harness");
 
 const REVIEWED = "rDbkEYdqLHcnWAHAVFwhH6KM6puCPbXNgs";
 const TOKEN = "mission-internal-16";
@@ -289,15 +290,16 @@ describe("signer sees a newer validated sequence", () => {
         },
       }],
     }));
+    const signerPort = await freePort();
     const signer = spawn(process.execPath, ["src/missions/signer.js"], {
       cwd: ROOT,
-      env: Object.assign({}, process.env, {
+      env: isolatedEnv({
         CI: "",
         GITHUB_ACTIONS: "",
         FOUNDRY_MISSION_HOME: home,
         FOUNDRY_MISSION_LEDGER: ledger,
         FOUNDRY_MISSION_SIGNER_TOKEN: TOKEN,
-        FOUNDRY_MISSION_SIGNER_PORT: "18793",
+        FOUNDRY_MISSION_SIGNER_PORT: String(signerPort),
         FOUNDRY_MISSION_EXECUTE: "yes",
         MISSION_XRPL_ADDRESS: wallet.address,
         MISSION_XRPL_SEED: wallet.seed,
@@ -307,19 +309,10 @@ describe("signer sees a newer validated sequence", () => {
       }),
       stdio: ["ignore", "pipe", "pipe"],
     });
-    await new Promise((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error("signer did not listen")), 5000);
-      const wait = () => {
-        fetch("http://127.0.0.1:18793/health").then((res) => res.json()).then(() => {
-          clearTimeout(timer);
-          resolve();
-        }).catch(() => setTimeout(wait, 50));
-      };
-      wait();
-    });
+    await waitForHealth(signer, signerPort);
     const child = spawn(process.execPath, ["src/missions/worker.js", "--once"], {
       cwd: ROOT,
-      env: Object.assign({}, process.env, {
+      env: isolatedEnv({
         CI: "",
         GITHUB_ACTIONS: "",
         FOUNDRY_MISSION_HOME: home,
@@ -327,7 +320,7 @@ describe("signer sees a newer validated sequence", () => {
         FOUNDRY_MISSION_WORKER: "yes",
         FOUNDRY_MISSION_EXECUTE: "yes",
         FOUNDRY_MISSION_SIGNER_TOKEN: TOKEN,
-        FOUNDRY_MISSION_SIGNER_PORT: "18793",
+        FOUNDRY_MISSION_SIGNER_PORT: String(signerPort),
         MISSION_XRPL_ADDRESS: wallet.address,
         PROOF_FILE: path.join(home, "proofs.txt"),
         SEQ_FILE: path.join(home, "seq.txt"),

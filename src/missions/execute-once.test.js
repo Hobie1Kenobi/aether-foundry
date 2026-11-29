@@ -14,6 +14,7 @@ const { decideNewAccount } = require("./new-account");
 const { executeOnce } = require("./execute-once");
 const { publishHealth } = require("./publish-health");
 const policy = require("./policy");
+const { isolatedEnv, freePort, waitForHealth } = require("../test-support/child-harness");
 
 const REVIEWED = "rDbkEYdqLHcnWAHAVFwhH6KM6puCPbXNgs";
 const TOKEN = "mission-internal-16";
@@ -259,15 +260,16 @@ describe("production one-shot entrypoint", () => {
         return new Response("{}", { status: 500 });
       };
     `);
+    const signerPort = await freePort();
     const signer = spawn(process.execPath, ["src/missions/signer.js"], {
       cwd: ROOT,
-      env: Object.assign({}, process.env, {
+      env: isolatedEnv({
         CI: "",
         GITHUB_ACTIONS: "",
         FOUNDRY_MISSION_HOME: home,
         FOUNDRY_MISSION_LEDGER: ledger,
         FOUNDRY_MISSION_SIGNER_TOKEN: TOKEN,
-        FOUNDRY_MISSION_SIGNER_PORT: "18795",
+        FOUNDRY_MISSION_SIGNER_PORT: String(signerPort),
         FOUNDRY_MISSION_EXECUTE: "yes",
         MISSION_XRPL_ADDRESS: next.address,
         MISSION_XRPL_SEED: next.seed,
@@ -276,17 +278,8 @@ describe("production one-shot entrypoint", () => {
       }),
       stdio: ["ignore", "pipe", "pipe"],
     });
-    await new Promise((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error("signer did not listen")), 5000);
-      const wait = () => {
-        fetch("http://127.0.0.1:18795/health").then((res) => res.json()).then(() => {
-          clearTimeout(timer);
-          resolve();
-        }).catch(() => setTimeout(wait, 50));
-      };
-      wait();
-    });
-    const childEnv = Object.assign({}, process.env, {
+    await waitForHealth(signer, signerPort);
+    const childEnv = isolatedEnv({
       CI: "",
       GITHUB_ACTIONS: "",
       FOUNDRY_MISSION_HOME: home,
@@ -295,7 +288,7 @@ describe("production one-shot entrypoint", () => {
       FOUNDRY_MISSION_EXECUTE_PHRASE: "EXECUTE-ONE-FRESH-PURCHASE",
       FOUNDRY_MISSION_CHALLENGE_FILE: path.join(home, "challenge.json"),
       FOUNDRY_MISSION_SIGNER_TOKEN: TOKEN,
-      FOUNDRY_MISSION_SIGNER_PORT: "18795",
+      FOUNDRY_MISSION_SIGNER_PORT: String(signerPort),
       MISSION_XRPL_ADDRESS: next.address,
       PROOF_FILE: proof,
       NODE_OPTIONS: `--require ${path.join(home, "preload.js")}`,
@@ -392,6 +385,7 @@ describe("spawned signer ledger and asleep latch", () => {
       };
     `);
     const redact = (text) => String(text || "").split(next.seed).join("[redacted]");
+    const signerPort = await freePort();
     const realFetch = globalThis.fetch;
     let result;
     try {
@@ -402,7 +396,7 @@ describe("spawned signer ledger and asleep latch", () => {
         FOUNDRY_MISSION_EXECUTE_PHRASE: "EXECUTE-ONE-FRESH-PURCHASE",
         FOUNDRY_MISSION_CHALLENGE_FILE: path.join(home, "challenge.json"),
         FOUNDRY_MISSION_SIGNER_TOKEN: TOKEN,
-        FOUNDRY_MISSION_SIGNER_PORT: "18798",
+        FOUNDRY_MISSION_SIGNER_PORT: String(signerPort),
         MISSION_XRPL_ADDRESS: next.address,
         NODE_OPTIONS: `--require ${preload}`,
       }, {
