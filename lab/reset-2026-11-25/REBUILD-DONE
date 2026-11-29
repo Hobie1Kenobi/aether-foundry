@@ -1,6 +1,6 @@
 Post-reset XRPL Testnet rebuild verified on ledger 2026-11-29 (validated ~95,213, XRPL Labs, build 3.4.1).
 AETH outstanding 10,100. AMM r38vkKCnm1rewThLdzuhfNSzcZJkMgVUhi (51.783389 XRP + 4,923.542951524584 AETH, fee 500).
 Walk-In offer AE9CC8F1…1DC46D5B open (10 XRP). Oracle doc 1, labor MPT 0000370E…19504ED, CDS domain 99349A0C…FD774D, Artifact #0 restored.
-Skipped: RLUSD lines (no issuer after reset); LP-badge-bound door (LPB seeds absent; needs a fresh trial, owner decision).
+Skipped: RLUSD lines (no issuer after reset). LP-badge-bound door rebuilt 2026-11-29 with new accounts (machines/lp-badge-bound/RESULTS.md, post-reset section).
 Pending: branch reset-rebuild-data-2026-11-29 (post-reset lab/metrics.json, amendments.json, labor-MPT anchors + pinned tests).
 Steps and hashes: rebuild-log.jsonl. Snapshot: post-rebuild-snapshot.json.
