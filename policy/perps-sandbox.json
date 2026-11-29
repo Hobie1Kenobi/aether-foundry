@@ -1,0 +1,47 @@
+{
+  "_label": "PERPS PRACTICE SANDBOX — XRPL Testnet only, LemonTree xrpl-perp-dex orchestrator in front of a STAND-IN margin engine (no SGX). House/self practice activity between Foundry-owned wallets; NOT revenue, NOT customer activity.",
+  "version": 1,
+  "network_id_required": 1,
+  "xrpl_rpc": "https://testnet.xrpl-labs.com",
+  "api": "http://127.0.0.1:3000",
+  "engine_status": "http://127.0.0.1:9188/v1/perp/price/status",
+  "kill_file": "/workspace/foundry-ops/PERP-PAUSE",
+  "journal": "/workspace/foundry-ops/perps/journal.jsonl",
+  "state_dir": "/workspace/foundry-ops/perps/state",
+  "scorecard_dir": "/workspace/foundry-ops/perps/scorecards",
+  "engine_events": "/workspace/perp-sandbox/state/mock_engine_events.jsonl",
+  "interval_ms": 120000,
+  "caps": {
+    "max_deposit_xrp_per_cell": 50,
+    "notional_le_equity_times_leverage": true,
+    "max_utilization": 0.8,
+    "drawdown_flatten_pause": 0.5,
+    "daily_order_cap_per_cell": 800,
+    "reduce_order_leverage": 20,
+    "max_price_deviation_from_mark": 0.01,
+    "min_order_size_xrp": 1
+  },
+  "strategies": ["trend", "meanrev", "carry", "mm"],
+  "leverages": [2, 5, 10],
+  "cells": [
+    { "id": "TREND_2X", "strategy": "trend", "leverage": 2 },
+    { "id": "TREND_5X", "strategy": "trend", "leverage": 5 },
+    { "id": "TREND_10X", "strategy": "trend", "leverage": 10 },
+    { "id": "MEANREV_2X", "strategy": "meanrev", "leverage": 2 },
+    { "id": "MEANREV_5X", "strategy": "meanrev", "leverage": 5 },
+    { "id": "MEANREV_10X", "strategy": "meanrev", "leverage": 10 },
+    { "id": "CARRY_2X", "strategy": "carry", "leverage": 2 },
+    { "id": "CARRY_5X", "strategy": "carry", "leverage": 5 },
+    { "id": "CARRY_10X", "strategy": "carry", "leverage": 10 },
+    { "id": "MM_2X", "strategy": "mm", "leverage": 2 },
+    { "id": "MM_5X", "strategy": "mm", "leverage": 5 },
+    { "id": "MM_10X", "strategy": "mm", "leverage": 10 }
+  ],
+  "strategy_params": {
+    "trend": { "fast": 5, "slow": 20, "deadband": 0.0005 },
+    "meanrev": { "window": 20, "entry_z": 1.5, "exit_z": 0.3 },
+    "carry": { "premium_threshold": 0.0002 },
+    "mm": { "half_spread": { "2": 0.004, "5": 0.003, "10": 0.002 }, "levels": 2, "requote_move": 0.001, "inventory_skew": 0.5 }
+  },
+  "bandit": { "min_weight": 0.2, "max_weight": 1.0, "prior_alpha": 1, "prior_beta": 1 }
+}
