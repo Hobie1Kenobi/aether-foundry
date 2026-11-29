@@ -17,7 +17,7 @@ The credential index is rippled's keylet: SHA-512 half of `uint16('D')` ‖ subj
 
 | Field | Usage |
 |-------|-------|
-| AMM account | `r4nTCaJ83W7HX3dHMrLrWTWCkFBeRSrS4w` |
+| AMM account | `r38vkKCnm1rewThLdzuhfNSzcZJkMgVUhi` (post-reset; pre-reset `r4nTCa…S4w`) |
 | Asset | AETH `4145544800000000000000000000000000000000` issuer W0 |
 | Asset2 | XRP |
 | LP currency | `0330E60FAE706EAD2C7D511D790B07A6F3B89931` |

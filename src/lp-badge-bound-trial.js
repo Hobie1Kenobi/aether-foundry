@@ -86,23 +86,38 @@ function resultView(submitted) {
   };
 }
 
-async function submitTx(client, wallet, tx) {
-  let last = "submit failed";
-  for (let attempt = 1; attempt <= 3; attempt += 1) {
+async function lookupTx(client, hash) {
+  for (let i = 0; i < 15; i += 1) {
     try {
-      const prepared = await client.autofill(tx);
-      if (prepared.NetworkID != null) guard.assertNetworkId(prepared.NetworkID);
-      const signed = wallet.sign(prepared);
-      const submitted = await client.submitAndWait(signed.tx_blob);
-      return resultView(submitted);
-    } catch (err) {
-      last = err && err.message ? err.message : String(err);
-      if (/^tem|malformed|LastLedgerSequence/i.test(last) && attempt > 1) break;
-      if (/credential type|network id|refusing/i.test(last)) break;
-      await sleep(1200 * attempt);
+      const page = await client.request({ command: "tx", transaction: hash });
+      if (page.result && page.result.validated) return resultView(page);
+    } catch {
+      /* not found yet */
     }
+    await sleep(2000);
   }
-  throw new Error(last.replace(/s[1-9A-HJ-NP-Za-km-z]{20,}/g, "[redacted]"));
+  return null;
+}
+
+/**
+ * Sign once, submit once. No blind retries: if the submit result is uncertain,
+ * look the signed hash up on the ledger and stop if it is not validated.
+ */
+async function submitTx(client, wallet, tx) {
+  const prepared = await client.autofill(tx);
+  if (prepared.NetworkID != null) guard.assertNetworkId(prepared.NetworkID);
+  const signed = wallet.sign(prepared);
+  const hash = String(signed.hash).toUpperCase();
+  try {
+    const submitted = await client.submitAndWait(signed.tx_blob);
+    return resultView(submitted);
+  } catch (err) {
+    const msg = String(err && err.message ? err.message : err).replace(/s[1-9A-HJ-NP-Za-km-z]{20,}/g, "[redacted]");
+    console.error(`${tx.TransactionType} ${hash} uncertain: ${msg}; checking ledger`);
+    const found = await lookupTx(client, hash);
+    if (found) return found;
+    throw new Error(`${tx.TransactionType} ${hash} not validated after uncertain submit; check the hash before any retry`);
+  }
 }
 
 async function faucetOnce(url) {

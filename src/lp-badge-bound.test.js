@@ -196,3 +196,24 @@ describe("amendment gate and signing refusals", () => {
     assert.equal(guard.credentialAccepted(0), false);
   });
 });
+
+it("post-reset LP badge door book, trial and public anchors agree", () => {
+  const fs = require("fs");
+  const path = require("path");
+  const root = path.resolve(__dirname, "..");
+  const book = JSON.parse(fs.readFileSync(path.join(root, "machines/lp-badge-bound/addresses.json"), "utf8"));
+  const trial = JSON.parse(fs.readFileSync(path.join(root, "machines/lp-badge-bound/trial.json"), "utf8"));
+  const pub = fs.readFileSync(path.join(root, "web/lib/xrpl-public.ts"), "utf8");
+  const pre = ["rPXJrQEJN2K9grJJBqQHQ2V5nazcZQo5Cn", "rLDbAi71mciJwCDKyTn6dohD3ypDsMLRwm", "r3UBPs7Lakfic2Mjq2QcgSqwfn6iYVGtFQ", "rUpVvDQWBQVvrdazFZfb6E7DPmoafN2jNj"];
+  assert.equal(trial.amm, guard.AMM);
+  for (const [id, key] of [["ISSUER", "issuer"], ["HOLDER", "holder"], ["DOOR", "door"], ["STRANGER", "stranger"]]) {
+    const address = book.accounts[id].address;
+    assert.equal(trial.accounts[key], address);
+    assert.ok(!pre.includes(address));
+    assert.ok(pub.includes(`${key}: "${address}"`));
+  }
+  assert.equal(trial.credential_id, guard.credentialIndex(trial.accounts.holder, trial.accounts.issuer, guard.credentialTypeHex()));
+  assert.equal(trial.engines.holder_revoked_fail, "tecBAD_CREDENTIALS");
+  guard.assertPublicRecord(book);
+  guard.assertPublicRecord(trial);
+});

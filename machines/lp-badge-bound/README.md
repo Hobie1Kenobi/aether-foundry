@@ -1,6 +1,6 @@
 # Machine — LP Badge Bound (v1)
 
-**Status:** trialled — ledger-enforced credential door on XRPL Testnet (see RESULTS.md)  
+**Status:** trialled — ledger-enforced credential door on XRPL Testnet (see RESULTS.md). Rebuilt after the 2026-11-25 Testnet reset with new accounts on 2026-11-29.  
 **Network:** XRPL Testnet only (`wss://testnet.xrpl-labs.com`, network id `1`)  
 **Thesis:** A guild door that accepts a payment only when the sender presents an accepted `aether-lp-ok` credential. The issuer creates that credential while the sender's Foundry AMM LP is at least the threshold, and deletes it after the LP is withdrawn. The door's reject does not consult an off-chain verifier.
 
@@ -37,7 +37,7 @@ Hooks are not installed on this XRPL Testnet. The script refuses to submit if Cr
 
 ## Primitive composition (≥3)
 
-1. **AMM LP token** — existing pool `r4nTCaJ83W7HX3dHMrLrWTWCkFBeRSrS4w`, currency `0330E60FAE706EAD2C7D511D790B07A6F3B89931`.
+1. **AMM LP token** — existing pool `r38vkKCnm1rewThLdzuhfNSzcZJkMgVUhi` (post-reset; pre-reset `r4nTCa…S4w`), currency `0330E60FAE706EAD2C7D511D790B07A6F3B89931`.
 2. **CredentialCreate / CredentialAccept / CredentialDelete** — issuer attests `aether-lp-ok` only while LP ≥ 1000, and deletes it once LP is below that.
 3. **DepositAuth + DepositPreauth `AuthorizeCredentials`** — the door rejects payments that do not present that accepted credential.
 4. **Payment `CredentialIDs`** — the use of the privilege. PASS and FAIL are transactions, not a local `if`.
@@ -46,7 +46,7 @@ Hooks are not installed on this XRPL Testnet. The script refuses to submit if Cr
 
 | Role | This machine | Existing anchor |
 |------|----------------|-----------------|
-| LP pool | same AMM | `r4nTCaJ83W7HX3dHMrLrWTWCkFBeRSrS4w` |
+| LP pool | same AMM | `r38vkKCnm1rewThLdzuhfNSzcZJkMgVUhi` (post-reset; pre-reset `r4nTCa…S4w`) |
 | v0 badge NFT | not moved | W1 `rsi9kh9Pdkrn16sABjg8yGqZLVuT1qphzS`, NFTokenID `000803E8…DD5C` |
 | Credential issuer | faucet account in `addresses.json` | not W2 |
 | LP holder | faucet account in `addresses.json` | not W1 |

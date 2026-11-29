@@ -105,11 +105,12 @@ Booted 2026-09-27 via faucet + on-chain boot. Explorer: https://testnet.xrpl.org
 | F2 Labor MPT | Issuer W5. Symbol `AETH-LABOR`, ticker `LABOR`, cap `1000000`. `mpt_issuance_id` `0000370EA4C3F993CB1B29762088E9F1DB80AC36119504ED` (post-reset; pre-reset `0141DD60…19504ED` wiped). W2 authorized (Flags `2`). Pack `machines/labor-mpt/`. |
 
 | LP Badge v0 NFTokenID | `000803E8D25E64BC6D436EA502CE71902FE64120C571FCF1B3732AC80141DD5C` |
-| LP Badge bound issuer | `rPXJrQEJN2K9grJJBqQHQ2V5nazcZQo5Cn` (XRPL Testnet, not W2) |
-| LP Badge bound holder | `rLDbAi71mciJwCDKyTn6dohD3ypDsMLRwm` (XRPL Testnet, not W1) |
-| LP Badge bound door | `r3UBPs7Lakfic2Mjq2QcgSqwfn6iYVGtFQ` |
-| LP Badge bound stranger | `rUpVvDQWBQVvrdazFZfb6E7DPmoafN2jNj` |
-| LP Badge bound credential | `CF1E832E647C8B753B29D848651494AC64D6E5B7E3D3820F65EE7EFCCC2FB935` |
+| LP Badge bound issuer | `ra4pmMwGr3ceS4DohforbEMaaQ25iNkRdf` (XRPL Testnet, not W2; post-reset 2026-11-29) |
+| LP Badge bound holder | `rh6KKn3bDukLFKwMo3MfEj1CGXoCW7qKAe` (XRPL Testnet, not W1) |
+| LP Badge bound door | `raGDwFn8u4e75YwqNjHzT5wyNBwXKHoYAZ` (DepositAuth on; DepositPreauth `610BC03D…1F66450`) |
+| LP Badge bound stranger | `rwKAkjm5Ba8DRE8RjxqMkeb8h6TYdZ8ny4` |
+| LP Badge bound credential | `8C1B411DDCC3A8FC4C51F629EBB443DE6E5F8E2F70457B36A3500DE494F1E8E0` (created, used, deleted by design) |
+| LP Badge bound (pre-reset, wiped) | issuer `rPXJ…o5Cn`, holder `rLDb…Rwm`, door `r3UB…tFQ`, stranger `rUpV…jNj`; record in `lab/reset-2026-11-25/lpb-pre-reset/` |
 | LP Badge holder | W1 `rsi9kh9Pdkrn16sABjg8yGqZLVuT1qphzS` |
 | LP Badge mint | `A8185AFA42F082A85792D3AF534A852B7060726D44A29420C14DD4A673E36E5C` |
 
@@ -128,4 +129,4 @@ Ripple wiped XRPL Testnet on 2026-11-25. Same addresses were re-funded; object I
 | Labor MPT | `0000370EA4C3F993CB1B29762088E9F1DB80AC36119504ED` |
 | CDS PermissionedDomain | `99349A0CDE603F76CFB9131684EE1AC02F5D6A740BD71064F509C46BBDFD774D` |
 | RLUSD lines | Skipped: Ripple's Testnet RLUSD issuer `rQhWct2f…9iLKV` does not exist after the reset. |
-| LP-badge-bound door | Not rebuilt yet (LPB_* seeds are not in the secrets file). |
+| LP-badge-bound door | Rebuilt 2026-11-29 with 4 new faucet accounts (see LP Badge bound rows). PASS `47DA600D…4ECC3`, revoked FAIL `B2156AE4…72AE67` (`tecBAD_CREDENTIALS`). |
