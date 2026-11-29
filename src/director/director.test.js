@@ -7,6 +7,7 @@ const os = require("os");
 const path = require("path");
 const { spawnSync } = require("child_process");
 const anchors = require("./anchors");
+const era = require("./ledger-era");
 const hosts = require("../xrpl-hosts");
 const schema = require("./schema");
 const snapshot = require("./snapshot");
@@ -739,6 +740,27 @@ describe("director contract docs", () => {
   });
 });
 
+describe("post-reset XRPL ledger", () => {
+  it("accepts the fresh chain and refuses a wiped-chain or empty index", () => {
+    const pre = era.preResetValidatedLedger(ROOT);
+    assert.ok(pre > era.RESET_MAX_LEDGER);
+    assert.equal(era.xrplLedgerCeiling(ROOT), era.RESET_MAX_LEDGER);
+    assert.equal(era.xrplLedgerInForce(95002, ROOT), true);
+    assert.equal(era.xrplLedgerInForce(1, ROOT), true);
+    assert.equal(era.xrplLedgerInForce(era.RESET_MAX_LEDGER - 1, ROOT), true);
+    assert.equal(era.xrplLedgerInForce(era.RESET_MAX_LEDGER, ROOT), false);
+    assert.equal(era.xrplLedgerInForce(pre, ROOT), false);
+    assert.equal(era.xrplLedgerInForce(22606745, ROOT), false);
+    assert.equal(era.xrplLedgerInForce(0, ROOT), false);
+    assert.equal(era.xrplLedgerInForce(-1, ROOT), false);
+    assert.equal(era.xrplLedgerInForce(1.5, ROOT), false);
+    assert.equal(era.xrplLedgerInForce(null, ROOT), false);
+    const text = fs.readFileSync(path.join(ROOT, "src", "reset", "rebuild.js"), "utf8");
+    assert.match(text, /RESET_MAX_LEDGER/);
+    assert.doesNotMatch(text, /const RESET_MAX_LEDGER\s*=/);
+  });
+});
+
 describe("committed director state", () => {
   it("is a live snapshot with public anchors and no seeds", () => {
     const file = path.join(ROOT, "lab", "director-state.json");
@@ -752,7 +774,7 @@ describe("committed director state", () => {
     assert.equal(state.networks.xahau_testnet.http, anchors.XAHAU_HTTP);
     assert.equal(state.networks.xrpl_testnet.network_id, 1);
     assert.equal(state.networks.xahau_testnet.network_id, 21338);
-    assert.ok(state.networks.xrpl_testnet.validated_ledger_index > 21000000);
+    assert.equal(era.xrplLedgerInForce(state.networks.xrpl_testnet.validated_ledger_index, ROOT), true);
     assert.ok(state.networks.xahau_testnet.validated_ledger_index > 1);
     assert.equal(state.wallets.W7.address, anchors.WALLETS.W7.address);
     assert.equal(state.next_actions.length, 3);
