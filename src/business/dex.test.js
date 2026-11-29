@@ -854,6 +854,12 @@ describe("dex adapter", () => {
     assert.equal(attestation.live_proof, false);
     assert.equal(attestation.caps_raised, false);
     assert.equal(attestation.legacy_hold, PERMANENT_HOLD);
+    assert.equal(attestation.amm, anchors.AMM);
+    assert.equal(attestation.retired_amm, "r4nTCaJ83W7HX3dHMrLrWTWCkFBeRSrS4w");
+    assert.equal(attestation.labor_mpt_issuance_id, "0000370EA4C3F993CB1B29762088E9F1DB80AC36119504ED");
+    assert.equal(attestation.cds_domain_id, "99349A0CDE603F76CFB9131684EE1AC02F5D6A740BD71064F509C46BBDFD774D");
+    assert.equal(attestation.rlusd_default, "off");
+    assert.equal(attestation.rlusd_team_cap_drops, "3500000");
     assert.equal(fs.readFileSync(path.join(extract, "ATTESTATION.json"), "utf8").includes("fixture-not-a-seed"), false);
     assert.equal(fs.existsSync(path.join(extract, "src/business/dex/oracle.js")), true);
     assert.equal(fs.existsSync(path.join(extract, "src/frontier/oracle-math.js")), true);

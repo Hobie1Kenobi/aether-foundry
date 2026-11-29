@@ -5,6 +5,8 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const { spawnSync } = require("child_process");
+const bounds = require("./bounds");
+const resetEra = require("./reset-era");
 
 const ENTRIES = ["src/business/worker.js", "src/business/dex/live.js", "src/business/dex/supervisor.js", "src/business/dex/oracle.js"];
 
@@ -62,7 +64,9 @@ function packDex(options) {
     legacy_drops: "1747",
     w1: "rsi9kh9Pdkrn16sABjg8yGqZLVuT1qphzS",
     axelar_drops: "0",
-    review_command: "node --test src/business/business.test.js src/business/dex.test.js src/business/dex/director.test.js src/business/bankroll.test.js src/business/bankroll-audit.test.js src/business/dex/w1-live-replay.test.js src/business/dex/rlusd.test.js",
+    rlusd_team_cap_drops: bounds.TEAM_RLUSD_CAP_DROPS.toString(),
+    ...resetEra.attestation(),
+    review_command: "node --test src/business/business.test.js src/business/dex.test.js src/business/dex/director.test.js src/business/bankroll.test.js src/business/bankroll-audit.test.js src/business/dex/w1-live-replay.test.js src/business/dex/rlusd.test.js src/business/dex/reset-era.test.js",
   };
   fs.writeFileSync(path.join(stage, "ATTESTATION.json"), `${JSON.stringify(attestation, null, 2)}\n`);
   const manifest = {
