@@ -1,6 +1,6 @@
 {
-  "probed_at": "2026-09-28T20:17:30-05:00",
-  "rpc": "https://s.altnet.rippletest.net:51234",
+  "probed_at": "2026-11-29T11:02:30-06:00",
+  "rpc": "https://testnet.xrpl-labs.com",
   "network_id": 1,
   "build_version": "3.4.1",
   "amendments": [
@@ -62,7 +62,7 @@
     },
     {
       "name": "Clawback",
-      "enabled": true,
+      "enabled": false,
       "supported": true,
       "hash": "56B241D7A43D40354D02A9DC4C8DF5C7A1F930D92A9035C4E12291B3CA3E1C2B",
       "vetoed": null
@@ -76,35 +76,35 @@
     },
     {
       "name": "DepositAuth",
-      "enabled": true,
+      "enabled": false,
       "supported": true,
       "hash": "F64E1EABBE79D55B3BB82020516CEC2C582A98A6BFE20FBE9BB6A0D233418064",
       "vetoed": null
     },
     {
       "name": "BatchV1_1",
-      "enabled": false,
+      "enabled": true,
       "supported": true,
       "hash": "9F287AED3CDB50A7BD1ACEC24296A30C9B5230CCD136219317AC790E3B884377",
       "vetoed": null
     },
     {
       "name": "fixBatchV1_2",
-      "enabled": false,
+      "enabled": true,
       "supported": true,
       "hash": "14A2B45E48A4A124D1BBA657AC7B0DC3D5EA8C256C89E8F0D8142D32960A7944",
       "vetoed": null
     },
     {
       "name": "TicketBatch",
-      "enabled": true,
+      "enabled": false,
       "supported": true,
       "hash": "955DF3FA5891195A9DAEFA1DDC6BB244B545DDE1BAA84CBB25D5F12A8DA68A0C",
       "vetoed": null
     },
     {
       "name": "PermissionDelegationV1_1",
-      "enabled": false,
+      "enabled": true,
       "supported": true,
       "hash": "0F48FF561C709540328F31F1C97FD512ACC8B4E42138A161CB0E21ECA292540B",
       "vetoed": null
