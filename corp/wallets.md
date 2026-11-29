@@ -13,7 +13,8 @@
 | W8 | EVM | _deferred_ | XRPL EVM Testnet | n/a |
 | BUYER | work-ticket client (session-2) | rEbUaXDXZnzR8wJjGqULKn1YLXNd5CARth | XRPL Testnet | yes (faucet) |
 | STRANGER | walk-in purchaser (session-4) | rh4c6qMMyafccZrPFCPCN742BNMXfjKYss | XRPL Testnet | yes (faucet) |
-| AMM | AETH/XRP pool | r38vkKCnm1rewThLdzuhfNSzcZJkMgVUhi | XRPL Testnet | seeded 2026-09-27 |
+| AMM | AETH/XRP pool | r38vkKCnm1rewThLdzuhfNSzcZJkMgVUhi | XRPL Testnet | re-created 2026-11-26 after the reset |
+| AMM (pre-reset, wiped 2026-11-25) | AETH/XRP pool | r4nTCaJ83W7HX3dHMrLrWTWCkFBeRSrS4w | XRPL Testnet | historical |
 | FOREIGN | x402 outbound counterparty (not a Foundry anchor; do not add to desk `WALLETS`) | r3JbqcVQ4Pov4MhFUMSdnro7s3VgpaqssZ | XRPL Testnet | yes (faucet) |
 
 Seeds live in founder local `.env` only (`/workspace/aether-foundry-secrets/.env`, mode 600 — outside git tree).
@@ -101,7 +102,7 @@ Booted 2026-09-27 via faucet + on-chain boot. Explorer: https://testnet.xrpl.org
 | Oracle Mid-Ticket holder | BUYER `rEbUaXDXZnzR8wJjGqULKn1YLXNd5CARth` |
 | Oracle quote file | `lab/oracle/2026-09-27-1144.json` |
 | F1 OracleSet | W5 document `1`, pair AETH/XRP, scale 8. No `oracle_id` until the box submits. Pack `machines/native-price-oracle/`. |
-| F2 Labor MPT | Issuer W5. Symbol `AETH-LABOR`, ticker `LABOR`, cap `1000000`. `mpt_issuance_id` `0141DD60A4C3F993CB1B29762088E9F1DB80AC36119504ED`. W2 authorized (Flags `2`). Pack `machines/labor-mpt/`. |
+| F2 Labor MPT | Issuer W5. Symbol `AETH-LABOR`, ticker `LABOR`, cap `1000000`. `mpt_issuance_id` `0000370EA4C3F993CB1B29762088E9F1DB80AC36119504ED` (post-reset; pre-reset `0141DD60…19504ED` wiped). W2 authorized (Flags `2`). Pack `machines/labor-mpt/`. |
 
 | LP Badge v0 NFTokenID | `000803E8D25E64BC6D436EA502CE71902FE64120C571FCF1B3732AC80141DD5C` |
 | LP Badge bound issuer | `rPXJrQEJN2K9grJJBqQHQ2V5nazcZQo5Cn` (XRPL Testnet, not W2) |
@@ -111,3 +112,20 @@ Booted 2026-09-27 via faucet + on-chain boot. Explorer: https://testnet.xrpl.org
 | LP Badge bound credential | `CF1E832E647C8B753B29D848651494AC64D6E5B7E3D3820F65EE7EFCCC2FB935` |
 | LP Badge holder | W1 `rsi9kh9Pdkrn16sABjg8yGqZLVuT1qphzS` |
 | LP Badge mint | `A8185AFA42F082A85792D3AF534A852B7060726D44A29420C14DD4A673E36E5C` |
+
+## Post-reset rebuild (2026-11-26 / 2026-11-29)
+
+Ripple wiped XRPL Testnet on 2026-11-25. Same addresses were re-funded; object IDs are new. Full step log with hashes: `lab/reset-2026-11-25/rebuild-log.jsonl`.
+
+| What | Post-reset value |
+|---|---|
+| AMM AETH/XRP | `r38vkKCnm1rewThLdzuhfNSzcZJkMgVUhi` (create `775704F5E7FA9BD11BCED515E14F69E8CB5AFCE99711DDD73E36351AC5DB5DD9`) |
+| AETH outstanding | 10,100 (W1 incl. pool 9,950 with LPB_HOLDER's 50 reissued to W1; W4 50; BUYER 50; STRANGER 50) |
+| Walk-In NFTokenID | `000803E8D25E64BC6D436EA502CE71902FE64120C571FCF1332EB6A6000036FE` |
+| Walk-In sell offer (10 XRP, open) | `AE9CC8F126B7A5F23B36A3662AC8F53B7C300D173A8F517BB3DCBD3A1DC46D5B` |
+| Artifact #0 NFTokenID (W2) | `000803E8D25E64BC6D436EA502CE71902FE64120C571FCF1483447A5000036FF` (mint `2FDBF987B5453A81F42BCF4DAAF6B8483D005A81779DABF3293809D340599728`) |
+| Oracle doc 1 (W5) | `oracle_id` `7CD1AB908C3A8D2E3C426E0D3083F4DD9A8A3A753AA60EB73682AA11A06DFA4E` |
+| Labor MPT | `0000370EA4C3F993CB1B29762088E9F1DB80AC36119504ED` |
+| CDS PermissionedDomain | `99349A0CDE603F76CFB9131684EE1AC02F5D6A740BD71064F509C46BBDFD774D` |
+| RLUSD lines | Skipped: Ripple's Testnet RLUSD issuer `rQhWct2f…9iLKV` does not exist after the reset. |
+| LP-badge-bound door | Not rebuilt yet (LPB_* seeds are not in the secrets file). |

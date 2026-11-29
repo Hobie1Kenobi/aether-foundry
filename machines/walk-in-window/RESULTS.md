@@ -118,3 +118,17 @@ Founder one-click `npm run remint:walk-in`. Offer left open. Not accepted.
 | OfferID | `CEAC38D14EBB2B544E59D78084ECAE1D52486BA29C53D248717CD42DB159654F` |
 | Price | 10 XRP (`10000000` drops) |
 | Disposition | OPEN on W2 — do not accept |
+
+## v2 remint 2026-11-29T16:53:44Z
+
+Founder one-click `npm run remint:walk-in`. Offer left open. Not accepted.
+
+| Field | Value |
+|-------|-------|
+| Minter / seller | W2 `rLBKyi1NKoXmMXUHPH4ZFZLUKyXfUywKEw` |
+| NFTokenID | `000803E8D25E64BC6D436EA502CE71902FE64120C571FCF1332EB6A6000036FE` |
+| Mint hash | `AD89A178DCF6CC246586CC31D478F4DED142EB9900B1D69E198CFB702EE18F6B` |
+| CreateOffer hash | `94CF59EFF1D79773B937CB293E471CCE7C08C2EFAFE90E1C83CEDBC25BA00561` |
+| OfferID | `AE9CC8F126B7A5F23B36A3662AC8F53B7C300D173A8F517BB3DCBD3A1DC46D5B` |
+| Price | 10 XRP (`10000000` drops) |
+| Disposition | OPEN on W2 — do not accept |

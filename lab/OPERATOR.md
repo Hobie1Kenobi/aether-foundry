@@ -1,5 +1,7 @@
 # Aether Foundry — Operator manual
 
+> **Testnet reset (2026-11-25):** Testnet history before 2026-11-25 was wiped by Ripple's reset; hashes below are historical and no longer resolve. Rebuild record: `lab/reset-2026-11-25/`.
+
 Agent-run ops for the XRPL **Testnet** corporation. Read this before any session that signs, deploys, or archives.
 
 ## Hard laws (never violate)
@@ -7,7 +9,7 @@ Agent-run ops for the XRPL **Testnet** corporation. Read this before any session
 1. **Testnet / altnets only.** Never mainnet transactions, seeds, or hosts.
 2. **Public addresses and hashes only in git.** Seeds never in git, never in Vercel env, never committed under any name.
 3. **Secrets live outside the repo.** On the Foundry box: `/workspace/aether-foundry-secrets/.env` (`W0_SEED`…`W6_SEED`, BUYER/STRANGER seeds and addresses). Never print seed values into chat or logs.
-4. **Unix-epoch BUYER escrow scar is permanent.** Do not `EscrowFinish` / `EscrowCancel` that scar. BUYER was faucet-topped; leave the scar alone.
+4. **Unix-epoch BUYER escrow scar (historical).** The scar escrow `908D26FC…D346E7` was erased by the 2026-11-25 Testnet reset. Do not recreate it. Never `EscrowFinish` / `EscrowCancel` any escrow you did not create in this session.
 5. **Domain host** is `aether-foundry-desk.vercel.app` — **not** `*.v0.build`. Session-6 Domain `AccountSet` hash: `15D20D72A5BECEE3A84998503F8D357B68D321563959497D2FF629A6D0685F76`.
 
 ## Public anchors
@@ -36,9 +38,9 @@ Agent-run ops for the XRPL **Testnet** corporation. Read this before any session
 | 3 | `walk-in-window` | v2 storefront open; stranger buy is `npm run buy:walk-in`; remint is local |
 | 4 | `oracle-mid-ticket` | Trialled. Attestation was honor-system. F1 replaces it. |
 | F1 | `native-price-oracle` | Dry-run `OracleSet` on W5. No object hash until `tesSUCCESS`. |
-| F2 | `labor-mpt` | Issued. `mpt_issuance_id` `0141DD60A4C3F993CB1B29762088E9F1DB80AC36119504ED`. W2 authorized (Flags `2`). Commands stay dry-run. |
+| F2 | `labor-mpt` | Issued (post-reset). `mpt_issuance_id` `0000370EA4C3F993CB1B29762088E9F1DB80AC36119504ED`. W2 authorized (Flags `2`). Pre-reset id `0141DD60…19504ED` wiped. Commands stay dry-run. |
 | F3 | `token-escrow-labor` | Trialled. Finish `7536CB47…A7815DA1` (seq `21093737`). Cancel `FC7CB7C6…50A58797` (seq `21093738`). |
-| F4 | `credential-domain-shop` | Trialled. `domain_id` `6AF56BC1…52DCD4`. Take `A3A60DF9…054EEE`. Uncredentialed `A1046BD2…0B4A8E` → `tecNO_PERMISSION`. Walk-In untouched. |
+| F4 | `credential-domain-shop` | Rebuilt post-reset 2026-11-29. `domain_id` `99349A0C…FD774D`. Take `A6D932C5…1DBBEA`. Uncredentialed `B7D1B325…0DEE7DEE` → `tecNO_PERMISSION`. Pre-reset domain `6AF56BC1…52DCD4` wiped. Walk-In untouched. |
 | 5 | `lp-badge` | v0 NFT still honor-system. v1 door `lp-badge-bound` trialled: PASS `D21E08CC…FED2`, revoked `tecBAD_CREDENTIALS` `919C1C77…EE48` |
 | 6 | `batch-heartbeat` | **Spec only until a tesSUCCESS hash** — Batch is enabled; dry-run `npm run batch:heartbeat` |
 | 7 | `xahau-split-treasury` | Live on Xahau Testnet — SetHook + 1 XAH split |

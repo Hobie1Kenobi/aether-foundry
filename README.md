@@ -4,6 +4,8 @@
 
 # Aether Foundry
 
+> **Testnet reset (2026-11-25):** Testnet history before 2026-11-25 was wiped by Ripple's reset; hashes below are historical and no longer resolve. The post-reset rebuild (same addresses, new AMM `r38vkKCnm1rewThLdzuhfNSzcZJkMgVUhi`, new object IDs) is recorded in `lab/reset-2026-11-25/`.
+
 [![XRPL Testnet only](https://img.shields.io/badge/XRPL-Testnet%20%2F%20altnets%20only-5b21b6)](https://testnet.xrpl.org)
 [![Desk read-only](https://img.shields.io/badge/desk-read--only-0f766e)](https://aether-foundry-desk.vercel.app)
 [![Seeds never in git](https://img.shields.io/badge/seeds-never%20in%20git-9a3412)](./corp/wallets.md)
@@ -447,7 +449,7 @@ Honest leftovers. No dates attached.
 
 - **Atomic Batch is on. The heartbeat has no trial hash yet.** The 2026-10-12 XRPL Labs probe (network id 1, rippled 3.4.1) found `BatchV1_1`, `fixBatchV1_2`, and `TicketBatch` enabled. [`machines/batch-heartbeat/`](./machines/batch-heartbeat/) dry-runs with `npm run batch:heartbeat`. `--live` stays on the Foundry box. The DID stamp is on W1. The signer does not load the W0 seed. No faux-batch, and no Batch from CI.
 - **Machine #4's quote NFT is still honor-system.** The ledger object that replaces that attestation is [`machines/native-price-oracle/`](./machines/native-price-oracle/). The keeper is dry-run until the box submits `OracleSet`. A stranger reproduces the ticket from `ledger_entry`, not from the URI text.
-- **Labor MPT is issued.** `mpt_issuance_id` `0141DD60A4C3F993CB1B29762088E9F1DB80AC36119504ED` is in `lab/metrics.json` (create `1DDA337DD81833BEE768DED7E54889A4F92D5DC5958F75760417801909C02BCB`). W2 opted in, then W5 authorized (`MPToken` Flags `2`). [`machines/token-escrow-labor/`](./machines/token-escrow-labor/) locks 1 of that MPT. 1 AETH is the lock only when the metrics id is absent.
+- **Labor MPT is issued.** Post-reset `mpt_issuance_id` `0000370EA4C3F993CB1B29762088E9F1DB80AC36119504ED` (create `292DDB08E9A7BC11371BF988DCE0611F1342908F41214BB0DAB76A5CD5AE5CB5`, 2026-11-29). Pre-reset (wiped) `0141DD60A4C3F993CB1B29762088E9F1DB80AC36119504ED` is in `lab/metrics.json` (create `1DDA337DD81833BEE768DED7E54889A4F92D5DC5958F75760417801909C02BCB`). W2 opted in, then W5 authorized (`MPToken` Flags `2`). [`machines/token-escrow-labor/`](./machines/token-escrow-labor/) locks 1 of that MPT. 1 AETH is the lock only when the metrics id is absent.
 - **LP Badge v0 was not upgraded in place.** The NFT on W1 still claims a bond the ledger does not enforce. The bond that *is* enforced is the separate door in [`machines/lp-badge-bound/`](./machines/lp-badge-bound/).
 - **x402 self-verify is still the default.** The buyer submits. The desk reads. Set `XRPL_FACILITATOR_URL` to `https://xrpl-facilitator-testnet.t54.ai` and the desk also checks T54 receipts without calling settle ([`machines/x402-citizen`](./machines/x402-citizen/)). The same validated Payment can be replayed until an operator records the hit. The server cannot durably mark an invoice spent. A mainnet facilitator host is refused.
 - **W8 is deferred.** XRPL EVM Testnet has a row in the address book and no account.
