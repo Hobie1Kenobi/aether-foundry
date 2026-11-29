@@ -15,6 +15,7 @@ const config = require("../missions/config");
 const { control } = require("../missions/engine");
 const { writePrivateAccount, inspectAccount } = require("./account-file");
 const { PHRASE } = require("./controlled-purchase");
+const { isolatedEnv } = require("../test-support/child-harness");
 
 const ROOT = path.resolve(__dirname, "..", "..");
 const TOKEN = "mission-internal-16";
@@ -23,7 +24,7 @@ const DIAG_TOKEN = "diagnostic-token-32-characters-min";
 
 function runNode(args, env) {
   return new Promise((resolve) => {
-    const child = spawn(process.execPath, args, { cwd: ROOT, env: Object.assign({}, process.env, env) });
+    const child = spawn(process.execPath, args, { cwd: ROOT, env: isolatedEnv(env) });
     let stdout = "";
     let stderr = "";
     child.stdout.on("data", (chunk) => { stdout += chunk; });

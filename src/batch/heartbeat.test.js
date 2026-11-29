@@ -9,6 +9,7 @@ const anchors = require("../director/anchors");
 const policy = require("../runtime/policy");
 const signer = require("../runtime/signer");
 const heartbeat = require("./heartbeat");
+const { isolatedEnv } = require("../test-support/child-harness");
 
 const ROOT = path.resolve(__dirname, "..", "..");
 const NOW = new Date("2026-10-12T14:29:00.000Z");
@@ -324,7 +325,7 @@ describe("batch heartbeat dry-run", () => {
   it("refuses --live under CI before any submit", () => {
     const result = spawnSync(process.execPath, ["src/batch/heartbeat.js", "--live"], {
       cwd: ROOT,
-      env: Object.assign({}, process.env, { CI: "true", FOUNDRY_SIGNER_TOKEN: TOKEN }),
+      env: isolatedEnv({ CI: "true", FOUNDRY_SIGNER_TOKEN: TOKEN }),
       encoding: "utf8",
     });
     assert.equal(result.status, 1);

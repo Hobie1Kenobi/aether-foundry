@@ -14,6 +14,7 @@ const snapshot = require("./snapshot");
 const wake = require("./wake");
 const clock = require("./clock");
 const walkIn = require("../walk-in-public");
+const { isolatedEnv } = require("../test-support/child-harness");
 
 const ROOT = anchors.repoRoot();
 const GOLDEN = path.join(__dirname, "fixtures", "director-state.golden.json");
@@ -715,7 +716,7 @@ describe("director clock", () => {
     const gated = spawnSync(
       process.execPath,
       [path.join(__dirname, "clock.js"), "--assert-workflow"],
-      { encoding: "utf8", env: { ...process.env, GITHUB_ACTIONS: "true", W6_REGULAR_SEED: "present" } }
+      { encoding: "utf8", env: isolatedEnv({ GITHUB_ACTIONS: "true", W6_REGULAR_SEED: "present" }) }
     );
     assert.equal(gated.status, 1);
     assert.match(gated.stderr, /seed env/);

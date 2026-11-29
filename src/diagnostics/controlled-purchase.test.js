@@ -14,6 +14,7 @@ const { invoiceIdField } = require("../missions/x402-deliver");
 const { buildSignaturePayload } = require("../x402-outbound-guard");
 const { writePrivateAccount, writeHandover } = require("./account-file");
 const { startSeller, SANCTIONS_PAYEE, assertDiagnosticPort, DIAGNOSTIC_PORT, TESTNET_WS, fulfill } = require("./controlled-seller");
+const { isolatedEnv } = require("../test-support/child-harness");
 const {
   PERMANENT_HOLD,
   PHRASE,
@@ -603,7 +604,7 @@ describe("controlled purchase", () => {
     const run = () => new Promise((resolve) => {
       const child = spawn(process.execPath, ["-e", "try { require('./src/diagnostics/controlled-purchase').consumeAttempt(process.env.DIAG_HOME, '2026-11-08T18:00:00.000Z'); process.exit(0); } catch (error) { process.stderr.write(error.code || 'ERR'); process.exit(1); }"], {
         cwd: root,
-        env: Object.assign({}, process.env, { DIAG_HOME: other }),
+        env: isolatedEnv({ DIAG_HOME: other }),
       });
       let err = "";
       child.stderr.on("data", (chunk) => { err += chunk; });
@@ -616,5 +617,30 @@ describe("controlled purchase", () => {
     assert.equal(loser.err, "NO_RETRY");
     const lines = fs.readFileSync(path.join(other, "diagnostic-attempt.jsonl"), "utf8").trim().split("\n");
     assert.equal(lines.length, 1);
+  });
+});
+
+describe("public report seed detection", () => {
+  const { assertPublic, containsSeed } = require("./controlled-purchase");
+  // A real Testnet-format classic address whose body contains "sEd". The key
+  // was discarded at generation; this is only a public address.
+  const ADDRESS_WITH_SED = "rBMsqPsEdBoC9UFKw8TeYjTparzxhYHWtE";
+
+  it("does not mistake an address containing sEd for a seed", () => {
+    assert.equal(xrpl.isValidClassicAddress(ADDRESS_WITH_SED), true);
+    assert.equal(containsSeed(JSON.stringify({ payee: ADDRESS_WITH_SED })), false);
+    assert.deepEqual(assertPublic({ payee: ADDRESS_WITH_SED }), { payee: ADDRESS_WITH_SED });
+  });
+
+  it("still rejects ed25519 and secp256k1 seeds wherever they start a token", () => {
+    const ed = xrpl.Wallet.generate();
+    const family = xrpl.Wallet.generate(xrpl.ECDSA.secp256k1);
+    for (const seed of [ed.seed, family.seed]) {
+      for (const report of [{ seed }, { error: `failed: ${seed}` }, { note: `k=${seed}` }, { list: [seed] }]) {
+        assert.throws(() => assertPublic(report), (error) => error.code === "REDACT");
+      }
+    }
+    assert.throws(() => assertPublic({ blob: "signedTxBlob" }), (error) => error.code === "REDACT");
+    assert.throws(() => assertPublic({ header: "PAYMENT-SIGNATURE" }), (error) => error.code === "REDACT");
   });
 });

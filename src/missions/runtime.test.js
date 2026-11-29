@@ -18,6 +18,7 @@ const github = require("./github-publish");
 const wallet = require("./wallet-tool");
 const { pack } = require("../../machines/missions/release/pack");
 const guard = require("./runtime-guard");
+const { freePort, waitForHealth } = require("../test-support/child-harness");
 
 const FOREIGN = "rQsPPdwiBeVDqsdDnFcVmu7xTVHMjXRFqN";
 const ISOLATED = "r3JbqcVQ4Pov4MhFUMSdnro7s3VgpaqssZ";
@@ -946,13 +947,14 @@ describe("release pack", () => {
         return new Response("{}", { status: 500 });
       };
     `);
+    const signerPort = await freePort();
     const signer = spawn(process.execPath, ["src/missions/signer.js"], {
       cwd: clean,
       env: Object.assign({}, bare, {
         CI: "",
         GITHUB_ACTIONS: "",
         FOUNDRY_MISSION_SIGNER_TOKEN: "mission-internal-16",
-        FOUNDRY_MISSION_SIGNER_PORT: "18796",
+        FOUNDRY_MISSION_SIGNER_PORT: String(signerPort),
         FOUNDRY_MISSION_EXECUTE: "yes",
         MISSION_XRPL_ADDRESS: wallets.next,
         MISSION_XRPL_SEED: wallets.seed,
@@ -961,16 +963,7 @@ describe("release pack", () => {
       stdio: ["ignore", "ignore", "ignore"],
     });
     try {
-      await new Promise((resolve, reject) => {
-        const timer = setTimeout(() => reject(new Error("signer did not listen")), 5000);
-        const wait = () => {
-          fetch("http://127.0.0.1:18796/health").then((res) => res.json()).then(() => {
-            clearTimeout(timer);
-            resolve();
-          }).catch(() => setTimeout(wait, 50));
-        };
-        wait();
-      });
+      await waitForHealth(signer, signerPort);
       const bought = runBin("execute", Object.assign({}, bare, {
         CI: "",
         GITHUB_ACTIONS: "",
@@ -978,7 +971,7 @@ describe("release pack", () => {
         FOUNDRY_MISSION_EXECUTE_PHRASE: "EXECUTE-ONE-FRESH-PURCHASE",
         FOUNDRY_MISSION_CHALLENGE_FILE: path.join(home, "challenge.json"),
         FOUNDRY_MISSION_SIGNER_TOKEN: "mission-internal-16",
-        FOUNDRY_MISSION_SIGNER_PORT: "18796",
+        FOUNDRY_MISSION_SIGNER_PORT: String(signerPort),
         MISSION_XRPL_ADDRESS: wallets.next,
         NODE_OPTIONS: `--require ${preload}`,
       }));
