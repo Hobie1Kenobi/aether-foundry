@@ -21,7 +21,7 @@ const XRPL_DEVNET_WS = "wss://s.devnet.rippletest.net:51233";
 const LEDGER_REL = path.join("lab", "frontier", "devnet-ledger.jsonl");
 const TESTNET_LEDGER_REL = path.join("lab", "ledger-log.jsonl");
 
-const AETH_LABOR_ISSUANCE = "0141DD60A4C3F993CB1B29762088E9F1DB80AC36119504ED";
+const AETH_LABOR_ISSUANCE = "0000370EA4C3F993CB1B29762088E9F1DB80AC36119504ED";
 
 const ADDRESS_ENV = {
   D0: "D0_ADDRESS",

@@ -322,7 +322,7 @@ test("dry-run prints the composition and leaves domain_id null", async () => {
   // Dry-run must not paste predicted_domain_id into lab metrics; archived live id may already be present.
   assert.equal(body.domain_id, null);
   assert.notEqual(filed.domain_id, body.predicted_domain_id);
-  assert.equal(filed.domain_id, "6AF56BC1CEC72198156F650C6B425AA52905218CC889BF910BA495470352DCD4");
+  assert.equal(filed.domain_id, "99349A0CDE603F76CFB9131684EE1AC02F5D6A740BD71064F509C46BBDFD774D");
 });
 
 test("live archives the domain keylet and the uncredentialed refusal", async () => {

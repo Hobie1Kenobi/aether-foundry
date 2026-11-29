@@ -257,19 +257,24 @@ describe("frontier amendment probe", () => {
 });
 
 describe("committed amendments.json", () => {
-  it("matches the 2026-09-28 Testnet probe", () => {
+  it("matches the 2026-11-29 post-reset Testnet probe", () => {
     const doc = JSON.parse(fs.readFileSync(COMMITTED, "utf8"));
-    assert.equal(doc.probed_at, "2026-09-28T20:17:30-05:00");
-    assert.equal(doc.rpc, "https://s.altnet.rippletest.net:51234");
+    assert.equal(doc.probed_at, "2026-11-29T11:02:30-06:00");
+    assert.equal(doc.rpc, "https://testnet.xrpl-labs.com");
     assert.equal(doc.network_id, 1);
     assert.equal(doc.build_version, "3.4.1");
     assert.deepEqual(doc.amendments.map((row) => row.name), probe.WATCHED);
     const enabled = Object.fromEntries(doc.amendments.map((row) => [row.name, row.enabled]));
-    for (const name of probe.BANDS.A) assert.equal(enabled[name], true, name);
+    // Post-reset XRPL Labs feature reports Clawback and DepositAuth (also Checks, DepositPreauth) as
+    // enabled:false; recorded as observed, not assumed. Re-check before relying on DepositAuth doors.
+    const OBSERVED_OFF = ["Clawback", "DepositAuth"];
+    for (const name of probe.BANDS.A) assert.equal(enabled[name], !OBSERVED_OFF.includes(name), name);
+    // The 2026-11-25 reset restored the Mainnet amendment set: Batch and delegation are on,
+    // and TicketBatch is reported disabled by feature on the reset ledger.
     for (const name of ["BatchV1_1", "fixBatchV1_2", "PermissionDelegationV1_1"]) {
-      assert.equal(enabled[name], false, name);
+      assert.equal(enabled[name], true, name);
     }
-    assert.equal(enabled.TicketBatch, true);
+    assert.equal(enabled.TicketBatch, false);
     for (const name of probe.BANDS.C) assert.equal(enabled[name], false, name);
     for (const row of doc.amendments) {
       assert.equal(row.supported, true);
