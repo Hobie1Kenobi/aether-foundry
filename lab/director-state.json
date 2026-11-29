@@ -3,7 +3,7 @@
   "kind": "aether.director-state",
   "source": "director:snapshot",
   "timezone": "America/Chicago",
-  "updated_at": "2026-11-29T11:06:35-06:00",
+  "updated_at": "2026-11-29T17:14:21-06:00",
   "last_session_id": "2026-09-28-day7-band-bc",
   "networks": {
     "xrpl_testnet": {
@@ -12,7 +12,7 @@
       "http": "https://testnet.xrpl-labs.com",
       "ws": "wss://testnet.xrpl-labs.com",
       "explorer": "https://testnet.xrpl.org",
-      "validated_ledger_index": 95213,
+      "validated_ledger_index": 101761,
       "reserve_base_drops": "1000000",
       "reserve_inc_drops": "200000",
       "server_build": "3.4.1"
@@ -23,7 +23,7 @@
       "http": "https://xahau-test.net",
       "ws": "wss://xahau-test.net",
       "explorer": "https://xahau-testnet.xrpl.org",
-      "validated_ledger_index": 14489392,
+      "validated_ledger_index": 14496732,
       "reserve_base_drops": "1000000",
       "reserve_inc_drops": "200000",
       "server_build": "2026.10.16-tmp-dev"
@@ -44,20 +44,20 @@
       "role": "MARKET",
       "network": "xrpl_testnet",
       "address": "rsi9kh9Pdkrn16sABjg8yGqZLVuT1qphzS",
-      "balance_drops": "48016587",
-      "spendable_drops": "46616587",
-      "owner_count": 2,
-      "sequence": 14075,
+      "balance_drops": "47006527",
+      "spendable_drops": "45206527",
+      "owner_count": 4,
+      "sequence": 14079,
       "regular_key": "rDyiGKuMgL2F8S7TjB6m6Wg1pLg5KDPJYY"
     },
     "W2": {
       "role": "ATELIER",
       "network": "xrpl_testnet",
       "address": "rLBKyi1NKoXmMXUHPH4ZFZLUKyXfUywKEw",
-      "balance_drops": "99999940",
-      "spendable_drops": "98399940",
+      "balance_drops": "100009916",
+      "spendable_drops": "98409916",
       "owner_count": 3,
-      "sequence": 14082,
+      "sequence": 14084,
       "regular_key": "rNNzhkcScozB7Nzv3cWCZAEnu6MMC64rmy"
     },
     "W3": {
@@ -215,15 +215,15 @@
       "amount_drops": "10000000",
       "offer_count": 1,
       "pack_offer_id": "08F7769F074C8C80C4DD6A691D2CEE3A3996458D845DA3C15F62BBAF699421B0",
-      "ledger_index": 95213
+      "ledger_index": 101761
     },
     "amm": {
       "account": "r38vkKCnm1rewThLdzuhfNSzcZJkMgVUhi",
-      "amount_aeth": "4923.542951524584",
-      "amount_xrp_drops": "51783389",
+      "amount_aeth": "4873.542951524584",
+      "amount_xrp_drops": "53327642",
       "lp_token_currency": "0330E60FAE706EAD2C7D511D790B07A6F3B89931",
       "trading_fee": 500,
-      "ledger_index": 95213
+      "ledger_index": 101761
     },
     "w0_signer_list": {
       "account": "rJ9WRLiHuB6STbRCUqRKVsqKDbrGAbEbVs",
@@ -250,7 +250,7 @@
       "matches_h1": true,
       "master_disabled": false,
       "previous_txn_id": "7128AA6EC6C5DCF9DD28918C83DEAA0641511D0FF3E65E11C560A5393EF03747",
-      "ledger_index": 95213
+      "ledger_index": 101761
     },
     "regular_keys": {
       "matches_pack": true,
@@ -318,7 +318,7 @@
       ]
     },
     "aeth_outstanding": "10100",
-    "testnet_nav_spendable_drops": "638636263",
+    "testnet_nav_spendable_drops": "637236179",
     "w7_hook": {
       "account": "r9YjdAzgL4hHvqDUeb4sTf4yF2MDQ5kq7h",
       "hook_hash": "B9B6A6D5DDCF4212CC046217500AB3D90D54C7E63684F98E7991F4EBA9BC6C09",
@@ -326,7 +326,7 @@
       "previous_txn_id": "7DBFE10ECFFDB2ACE8D83CA570ECF64F64712DBDE962B9C6756F83E655273447",
       "pack_hook_hash": "B9B6A6D5DDCF4212CC046217500AB3D90D54C7E63684F98E7991F4EBA9BC6C09",
       "matches_pack": true,
-      "ledger_index": 14489392
+      "ledger_index": 14496732
     }
   },
   "probes": {
