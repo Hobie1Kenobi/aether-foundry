@@ -19,7 +19,7 @@ Agent-run ops for the XRPL **Testnet** corporation. Read this before any session
 | Vercel project | `aether-foundry-desk` — **Root Directory = `web`** |
 | Toml | https://aether-foundry-desk.vercel.app/.well-known/xrp-ledger.toml |
 | W0 Treasury | `rJ9WRLiHuB6STbRCUqRKVsqKDbrGAbEbVs` |
-| AMM | `r4nTCaJ83W7HX3dHMrLrWTWCkFBeRSrS4w` |
+| AMM | `r38vkKCnm1rewThLdzuhfNSzcZJkMgVUhi` |
 | HTTP JSON-RPC | https://testnet.xrpl-labs.com |
 | WebSocket | wss://testnet.xrpl-labs.com |
 | Fallback HTTP JSON-RPC | https://s.altnet.rippletest.net:51234 |

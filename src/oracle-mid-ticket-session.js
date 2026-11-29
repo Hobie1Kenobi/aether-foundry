@@ -14,7 +14,7 @@ const { rippleNow, rippleToUnix } = require('./time/rippleEpoch');
 const SECRETS = '/workspace/aether-foundry-secrets/.env';
 const TAXON = 20260927;
 const AETH = '4145544800000000000000000000000000000000';
-const AMM_ADDR = 'r4nTCaJ83W7HX3dHMrLrWTWCkFBeRSrS4w';
+const AMM_ADDR = 'r38vkKCnm1rewThLdzuhfNSzcZJkMgVUhi';
 const W0_ADDR = 'rJ9WRLiHuB6STbRCUqRKVsqKDbrGAbEbVs';
 const README_BASE =
   'https://raw.githubusercontent.com/Hobie1Kenobi/aether-foundry/main/machines/oracle-mid-ticket/README.md';

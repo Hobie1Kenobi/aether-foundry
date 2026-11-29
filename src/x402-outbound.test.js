@@ -25,7 +25,7 @@ const KNOWN = {
   W4: "ra9X6T4Fk9qfD8ncKczHaG5GdkYcLcD5pN",
   W5: "rGpUbsnEjtUijR2WaUGn5W1yDWQ2S9RgKQ",
   W6: "rfnqxYQWKsVGFuWLjky41puXHJkT2v8yTf",
-  AMM: "r4nTCaJ83W7HX3dHMrLrWTWCkFBeRSrS4w",
+  AMM: "r38vkKCnm1rewThLdzuhfNSzcZJkMgVUhi",
   BUYER: "rEbUaXDXZnzR8wJjGqULKn1YLXNd5CARth",
   STRANGER: "rh4c6qMMyafccZrPFCPCN742BNMXfjKYss",
 };

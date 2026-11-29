@@ -422,7 +422,7 @@ function buildMachineSpec(prompt, anchors) {
       w0: "rJ9WRLiHuB6STbRCUqRKVsqKDbrGAbEbVs",
       w1: "rsi9kh9Pdkrn16sABjg8yGqZLVuT1qphzS",
       w3: "rB6tyDtACcaihvoHKocuA5snG8H7Hn43Fw",
-      amm: "r4nTCaJ83W7HX3dHMrLrWTWCkFBeRSrS4w",
+      amm: "r38vkKCnm1rewThLdzuhfNSzcZJkMgVUhi",
       aethHex: "4145544800000000000000000000000000000000",
     },
     anchors || {}

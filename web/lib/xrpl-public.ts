@@ -103,7 +103,7 @@ export const WALLETS = {
   AMM: {
     id: "AMM",
     role: "AETH/XRP pool",
-    address: "r4nTCaJ83W7HX3dHMrLrWTWCkFBeRSrS4w",
+    address: "r38vkKCnm1rewThLdzuhfNSzcZJkMgVUhi",
   },
   BUYER: {
     id: "BUYER",
