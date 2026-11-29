@@ -13,7 +13,7 @@
 | W8 | EVM | _deferred_ | XRPL EVM Testnet | n/a |
 | BUYER | work-ticket client (session-2) | rEbUaXDXZnzR8wJjGqULKn1YLXNd5CARth | XRPL Testnet | yes (faucet) |
 | STRANGER | walk-in purchaser (session-4) | rh4c6qMMyafccZrPFCPCN742BNMXfjKYss | XRPL Testnet | yes (faucet) |
-| AMM | AETH/XRP pool | r4nTCaJ83W7HX3dHMrLrWTWCkFBeRSrS4w | XRPL Testnet | seeded 2026-09-27 |
+| AMM | AETH/XRP pool | r38vkKCnm1rewThLdzuhfNSzcZJkMgVUhi | XRPL Testnet | seeded 2026-09-27 |
 | FOREIGN | x402 outbound counterparty (not a Foundry anchor; do not add to desk `WALLETS`) | r3JbqcVQ4Pov4MhFUMSdnro7s3VgpaqssZ | XRPL Testnet | yes (faucet) |
 
 Seeds live in founder local `.env` only (`/workspace/aether-foundry-secrets/.env`, mode 600 — outside git tree).
@@ -76,7 +76,7 @@ HookHash `B9B6A6D5DDCF4212CC046217500AB3D90D54C7E63684F98E7991F4EBA9BC6C09`. Set
 | DefaultRipple (W0) | enabled (`Flags` includes `lsfDefaultRipple`) |
 | AETH issuer | W0 `rJ9WRLiHuB6STbRCUqRKVsqKDbrGAbEbVs` |
 | AETH currency hex | `4145544800000000000000000000000000000000` (ASCII `AETH`, 4-char nonstandard) |
-| AMM account | `r4nTCaJ83W7HX3dHMrLrWTWCkFBeRSrS4w` |
+| AMM account | `r38vkKCnm1rewThLdzuhfNSzcZJkMgVUhi` |
 | LP token currency | `0330E60FAE706EAD2C7D511D790B07A6F3B89931` (issuer = AMM) |
 | Artifact #0 NFTokenID | `000803E8D25E64BC6D436EA502CE71902FE64120C571FCF129D634CE0141DD56` |
 | NFT taxon | `20260927` |

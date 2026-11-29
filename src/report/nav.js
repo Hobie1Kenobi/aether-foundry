@@ -12,7 +12,7 @@ const path = require('path');
 
 const SECRETS = process.env.AETHER_SECRETS || '/workspace/aether-foundry-secrets/.env';
 const AETH = '4145544800000000000000000000000000000000';
-const AMM = 'r4nTCaJ83W7HX3dHMrLrWTWCkFBeRSrS4w';
+const AMM = 'r38vkKCnm1rewThLdzuhfNSzcZJkMgVUhi';
 
 function loadEnv(p) {
   const out = {};

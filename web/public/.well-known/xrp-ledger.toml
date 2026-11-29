@@ -30,7 +30,7 @@ desc = "W5 R&D"
 address = "rfnqxYQWKsVGFuWLjky41puXHJkT2v8yTf"
 desc = "W6 GRANTS — flywheel payments to non-labeled counterparties"
 [[ACCOUNTS]]
-address = "r4nTCaJ83W7HX3dHMrLrWTWCkFBeRSrS4w"
+address = "r38vkKCnm1rewThLdzuhfNSzcZJkMgVUhi"
 desc = "AMM AETH/XRP pool (testnet)"
 [[ACCOUNTS]]
 address = "rEbUaXDXZnzR8wJjGqULKn1YLXNd5CARth"

@@ -131,7 +131,7 @@ flowchart TB
 
 Boot funded W0–W6 from the Testnet faucet. W0 did not have the spare XRP to trickle-fund the others. W0 did pay W1 the AETH, and W1 created the pool. W7 is a separate faucet on Xahau Testnet. Plain lines are the house. The dotted line is issuance.
 
-AETH is four characters. The ledger stores it as hex `4145544800000000000000000000000000000000`, issued by W0. The pool account is `r4nTCaJ83W7HX3dHMrLrWTWCkFBeRSrS4w`. NFT taxon for the house collection is `20260927`.
+AETH is four characters. The ledger stores it as hex `4145544800000000000000000000000000000000`, issued by W0. The pool account is `r38vkKCnm1rewThLdzuhfNSzcZJkMgVUhi`. NFT taxon for the house collection is `20260927`.
 
 Roles (Director, Protocol, Treasurer, Market, Atelier, Hooksmith, Channels, Archivist, Adversary) are in [`corp/org.md`](./corp/org.md). Week-2 board on W0: SignerQuorum **3**, weights Director 2, Treasurer 2, Atelier 1, Market 1. Master keys stay enabled. Policy: [`corp/charter.md`](./corp/charter.md).
 
@@ -150,7 +150,7 @@ Full notes, signer weights, and Xahau destinations: [`corp/wallets.md`](./corp/w
 | W5 | R&D | `rGpUbsnEjtUijR2WaUGn5W1yDWQ2S9RgKQ` | XRPL Testnet |
 | W6 | Grants | `rfnqxYQWKsVGFuWLjky41puXHJkT2v8yTf` | XRPL Testnet |
 | W7 | Xahau treasury (hook) | `r9YjdAzgL4hHvqDUeb4sTf4yF2MDQ5kq7h` | Xahau Testnet |
-| AMM | AETH/XRP pool | `r4nTCaJ83W7HX3dHMrLrWTWCkFBeRSrS4w` | XRPL Testnet |
+| AMM | AETH/XRP pool | `r38vkKCnm1rewThLdzuhfNSzcZJkMgVUhi` | XRPL Testnet |
 | BUYER | Labeled test actor | `rEbUaXDXZnzR8wJjGqULKn1YLXNd5CARth` | XRPL Testnet |
 | STRANGER | Labeled walk-in actor | `rh4c6qMMyafccZrPFCPCN742BNMXfjKYss` | XRPL Testnet |
 | FOREIGN | Outbound x402 counterparty | `r3JbqcVQ4Pov4MhFUMSdnro7s3VgpaqssZ` | XRPL Testnet |

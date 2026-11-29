@@ -12,7 +12,7 @@ const fs = require('fs');
 const SECRETS = '/workspace/aether-foundry-secrets/.env';
 const TAXON = 20260927;
 const AETH = '4145544800000000000000000000000000000000';
-const AMM = 'r4nTCaJ83W7HX3dHMrLrWTWCkFBeRSrS4w';
+const AMM = 'r38vkKCnm1rewThLdzuhfNSzcZJkMgVUhi';
 const W0_ADDR = 'rJ9WRLiHuB6STbRCUqRKVsqKDbrGAbEbVs';
 const README_URI =
   'https://raw.githubusercontent.com/Hobie1Kenobi/aether-foundry/main/machines/walk-in-window/README.md';

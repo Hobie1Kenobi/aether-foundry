@@ -13,6 +13,7 @@ const A = require("./accounts");
 const ROOT = path.resolve(__dirname, "../..");
 const LIVE = [
   "web/lib/xrpl-public.ts", "web/lib/x402-rules.js", "web/lib/x402-facilitator.js", "public/xrp-ledger.toml",
+  "web/public/.well-known/xrp-ledger.toml",
   "src/director/anchors.js", "src/report/nav.js", "src/lp-badge-bound-guard.js", "src/director/schema.js",
   "corp/wallets.md", "lab/OPERATOR.md", "README.md", "src/walk-in-window-session.js", "src/oracle-mid-ticket-session.js", "src/lp-badge-session.js",
 ];
