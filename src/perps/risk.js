@@ -22,6 +22,8 @@ function validatePolicy(p) {
   if (!(Number.isInteger(c.daily_order_cap_per_cell) && c.daily_order_cap_per_cell > 0)) errs.push("daily_order_cap_per_cell must be a positive integer");
   if (c.mm_free_margin_buffer !== undefined && !(c.mm_free_margin_buffer >= 0.05 && c.mm_free_margin_buffer <= 0.9)) errs.push("mm_free_margin_buffer must be in [0.05, 0.9]");
   if (c.mm_reduce_margin_buffer !== undefined && !(c.mm_reduce_margin_buffer >= 0.01 && c.mm_reduce_margin_buffer <= (c.mm_free_margin_buffer || 0.9))) errs.push("mm_reduce_margin_buffer must be in [0.01, mm_free_margin_buffer]");
+  if (c.taker_free_margin_buffer !== undefined && !(c.taker_free_margin_buffer >= 0.05 && c.taker_free_margin_buffer <= 0.9)) errs.push("taker_free_margin_buffer must be in [0.05, 0.9]");
+  if (c.fee_rate !== undefined && !(c.fee_rate >= 0 && c.fee_rate <= 0.01)) errs.push("fee_rate must be in [0, 0.01]");
   if (c.reduce_order_leverage !== 20) errs.push("reduce_order_leverage must be 20 (upstream margin pre-check quirk)");
   for (const cell of p.cells || []) {
     if (![2, 5, 10].includes(cell.leverage)) errs.push(`${cell.id}: leverage must be 2, 5 or 10`);
@@ -125,6 +127,37 @@ function fitQuotesToMargin(quotes, { free, buffer, reduceBuffer, minSize, cellLe
   return { quotes: out, dropped, free: +f.toFixed(8), budget: +(f * (1 - buf)).toFixed(8), reduce_budget: +(f * (1 - rbuf)).toFixed(8), required: +used.toFixed(8), buffer: buf, reduce_buffer: rbuf };
 }
 
+/**
+ * Fit taker (IOC) orders from planTakerOrders to FREE margin, same rule as the MM guard: the
+ * orchestrator pre-checks size x price / order leverage against available margin (and the engine adds
+ * the fee when a leg opens). A reduce leg is sized against free x (1 - reduceBuffer); the open leg
+ * against free x (1 - buffer) including the fee. IOC orders do not rest, so the two budgets are
+ * independent. If the reduce leg had to be cut or dropped, the open leg is dropped too (it would net
+ * against the remaining position instead of opening). Legs below the minimum size are dropped. Pure.
+ */
+function fitTakerOrdersToMargin(orders, { free, buffer, reduceBuffer, minSize, feeRate }) {
+  const clampBuf = (b, d) => Math.max(0, Math.min(0.9, Number.isFinite(Number(b)) ? Number(b) : d));
+  const buf = clampBuf(buffer, 0.2);
+  const rbuf = Math.min(buf, clampBuf(reduceBuffer, 0.02));
+  const fee = Math.max(0, Number(feeRate) || 0.0005);
+  const f = Math.max(0, Number(free) || 0);
+  const out = []; const dropped = [];
+  let reduceCut = false; let required = 0;
+  for (const o of orders) {
+    const isReduce = o.leg === "reduce" || o.leg === "flatten";
+    if (!isReduce && reduceCut) { dropped.push(Object.assign({}, o, { why: "reduce leg was cut" })); continue; }
+    const budget = f * (1 - (isReduce ? rbuf : buf));
+    const perXrp = o.price / o.leverage + (isReduce ? 0 : o.price * fee);
+    const affordable = perXrp > 0 ? Math.floor((budget / perXrp) * 1e6) / 1e6 : 0;
+    const size = Math.min(o.size, affordable);
+    if (size < o.size && isReduce) reduceCut = true;
+    if (size < minSize) { dropped.push(Object.assign({}, o, { fitted_size: size, why: "below minimum after margin fit" })); continue; }
+    out.push(Object.assign({}, o, { size: +size.toFixed(6), scaled: size < o.size }));
+    required = Math.max(required, (size * o.price) / o.leverage);
+  }
+  return { orders: out, dropped, free: +f.toFixed(8), budget: +(f * (1 - buf)).toFixed(8), reduce_budget: +(f * (1 - rbuf)).toFixed(8), required: +required.toFixed(8), buffer: buf, reduce_buffer: rbuf };
+}
+
 function drawdown(peak, equity) {
   if (!(peak > 0)) return 0;
   return Math.max(0, 1 - equity / peak);
@@ -138,4 +171,4 @@ function ctDay(date) {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Chicago", year: "numeric", month: "2-digit", day: "2-digit" }).format(date || new Date());
 }
 
-module.exports = { loadPolicy, validatePolicy, budgetFor, clampTarget, planTakerOrders, planFlatten, fitQuotesToMargin, drawdown, netSize, ctDay };
+module.exports = { loadPolicy, validatePolicy, budgetFor, clampTarget, planTakerOrders, planFlatten, fitQuotesToMargin, fitTakerOrdersToMargin, drawdown, netSize, ctDay };

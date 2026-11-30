@@ -152,8 +152,15 @@ async function cellTick(ctx, cell, market, killed) {
     row.target = target === null ? null : +target.toFixed(4);
     const plan = risk.planTakerOrders({ net: acct.netSize, target, mark: market.mark, book, cell, policy });
     row.plan = plan.note;
-    for (const o of plan.orders) await submit(client, st, cap, o, row.orders);
-    row.decision = plan.orders.length ? "trade" : "hold";
+    // Size legs to FREE margin so the orchestrator pre-check / engine open check does not reject them.
+    const fit = risk.fitTakerOrdersToMargin(plan.orders, { free: acct.available, buffer: policy.caps.taker_free_margin_buffer,
+      reduceBuffer: policy.caps.mm_reduce_margin_buffer, minSize: policy.caps.min_order_size_xrp, feeRate: policy.caps.fee_rate });
+    if (plan.orders.length) {
+      row.margin = { free: fit.free, budget: fit.budget, reduce_budget: fit.reduce_budget, required: fit.required, buffer: fit.buffer, reduce_buffer: fit.reduce_buffer, scaled: fit.orders.some((o) => o.scaled), dropped: fit.dropped.length };
+      if (fit.dropped.length || fit.orders.some((o) => o.scaled)) row.plan = `${plan.note}; fitted to free margin`;
+    }
+    for (const o of fit.orders) await submit(client, st, cap, o, row.orders);
+    row.decision = fit.orders.length ? "trade" : (plan.orders.length ? "hold: free margin below minimum order" : "hold");
     return row;
   }
   // market maker

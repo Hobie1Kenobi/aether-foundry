@@ -181,3 +181,48 @@ test("scorecard CLI writes markdown + JSON with the label and never needs keys",
   assert.equal(files.length, 2);
   for (const f of files) assert.match(fs.readFileSync(path.join(dir, "cards", f), "utf8"), /sandbox, test XRP, house practice, not revenue/);
 });
+
+test("fitTakerOrdersToMargin: open leg fits free x (1 - buffer) incl. fee; reduce first; cut reduce drops the flip", () => {
+  const args = { free: 17.64777395, buffer: 0.2, reduceBuffer: 0.02, minSize: 1, feeRate: 0.0005 };
+  // live CARRY_10X rejection: open 223.6 @ 0.924 x10 needed ~20.67 vs free 17.65
+  const live = risk.fitTakerOrdersToMargin([{ side: "long", size: 223.605043, price: 0.9243, leverage: 10, tif: "ioc", leg: "open" }], args);
+  assert.equal(live.orders.length, 1);
+  const o = live.orders[0];
+  assert.ok(o.size < 223.6 && o.size > 100 && o.scaled);
+  assert.ok(o.size * o.price / o.leverage + o.size * o.price * 0.0005 <= 17.64777395 * 0.8 + 1e-9);
+  // ample margin -> untouched
+  const ample = risk.fitTakerOrdersToMargin([{ side: "short", size: 10, price: 1, leverage: 2, leg: "open" }], Object.assign({}, args, { free: 100 }));
+  assert.deepEqual([ample.orders[0].size, ample.orders[0].scaled], [10, false]);
+  // flip with too little margin for the full reduce: reduce is cut, open leg dropped
+  const flip = risk.fitTakerOrdersToMargin([{ side: "short", size: 50, price: 1, leverage: 20, leg: "reduce" }, { side: "short", size: 40, price: 1, leverage: 5, leg: "open" }], Object.assign({}, args, { free: 1 }));
+  assert.equal(flip.orders.length, 1);
+  assert.equal(flip.orders[0].leg, "reduce");
+  assert.ok(Math.abs(flip.orders[0].size - 19.6) < 1e-5);
+  assert.equal(flip.dropped[0].why, "reduce leg was cut");
+  // nothing affordable -> no orders
+  assert.equal(risk.fitTakerOrdersToMargin([{ side: "long", size: 50, price: 1, leverage: 10, leg: "open" }], Object.assign({}, args, { free: 0.05 })).orders.length, 0);
+});
+
+test("carry/trend/meanrev cells under the orchestrator + engine margin rules: no oversized rejections", async () => {
+  const premiumFetch = (url, opts) => {
+    if (opts && opts.method === "POST") return Promise.resolve({ json: async () => ({ result: { info: { network_id: 1 } } }) });
+    return Promise.resolve({ json: async () => ({ mark_price: "1.001", index_price: "1.0", price_timestamp: 1 }) });
+  };
+  for (const avail of ["0.05", "0.3", "17.65", "200"]) {
+    const dir = tmpdir();
+    const policy = policyCopy(dir);
+    const client = reservingClient("rC10", { equity: "35", available_margin: avail, used_margin: "10", xrp_balance: "40", unrealized_pnl: "0" });
+    const inner = client.order.bind(client);
+    client.order = async (o) => { // engine open check also charges the fee; IOC never rests
+      const need = (o.size * o.price) / o.leverage + (o.leg === "open" ? o.size * o.price * 0.0005 : 0);
+      if (need > Number(avail)) return { status: 400, ok: false, body: { status: "error", message: "insufficient margin" } };
+      const r = await inner(o); client.resting = []; return r;
+    };
+    const ctx = supervisor.buildContext({}, { policy, clients: { CARRY_10X: client }, publicClient: pub, fetch: premiumFetch, scoring: false });
+    const [row] = await supervisor.tick(ctx);
+    assert.equal(row.orders.filter((x) => x.status === "rejected").length, 0, `no rejections at available=${avail}`);
+    if (avail === "0.05") assert.equal(row.decision, "hold: free margin below minimum order");
+    else { assert.equal(row.decision, "trade"); assert.equal(row.orders[0].side, "short"); }
+    if (avail === "200") assert.equal(row.margin.scaled, false, "ample margin leaves the planned size alone");
+  }
+});

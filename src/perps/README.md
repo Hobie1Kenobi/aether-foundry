@@ -13,6 +13,8 @@ See `docs/perps-sandbox/SCORECARD.md`. Run on the box via `/workspace/foundry-op
   far above the monotonic gap means the host was frozen, not that the loop drifted. Gaps > 1.5 intervals
   are logged. MM quotes are sized to free margin x (1 - `caps.mm_free_margin_buffer`); reduce quotes go first against free x (1 - `caps.mm_reduce_margin_buffer`) so a margin-starved cell can still unwind,
   matching the orchestrator's reserve-at-placement check (size x price / leverage), so they are not rejected.
+  Carry/trend/meanrev taker legs get the same guard (`caps.taker_free_margin_buffer`, fee included); if a reduce
+  leg has to be cut, the flip (open leg) is dropped that tick.
 - `scorer.js` — nightly scorecard and weekly Thompson-sampling reallocation.
 - `scorecard.js` — window scorecard: `npm run perps:scorecard -- --from 2026-11-29T19:00-06:00 [--to now] [--out DIR] [--json]`.
   Per cell: start/end equity, profit after fees (net of collateral deposits), realized, unrealized, fees, funding,
