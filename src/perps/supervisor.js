@@ -167,9 +167,9 @@ async function cellTick(ctx, cell, market, killed) {
   // Size quotes to FREE margin (balance read above nets open positions only; our resting quotes were
   // just cancelled), so the orchestrator's reserve-at-placement check does not reject them.
   const fit = risk.fitQuotesToMargin(d.quotes.filter((q) => q.size >= policy.caps.min_order_size_xrp), {
-    free: acct.available, buffer: policy.caps.mm_free_margin_buffer, minSize: policy.caps.min_order_size_xrp,
+    free: acct.available, buffer: policy.caps.mm_free_margin_buffer, reduceBuffer: policy.caps.mm_reduce_margin_buffer, minSize: policy.caps.min_order_size_xrp,
     cellLeverage: cell.leverage, reduceLeverage: policy.caps.reduce_order_leverage });
-  row.margin = { free: fit.free, budget: fit.budget, required: fit.required, buffer: fit.buffer, scaled: fit.quotes.some((q) => q.scaled), dropped: fit.dropped.length };
+  row.margin = { free: fit.free, budget: fit.budget, reduce_budget: fit.reduce_budget, required: fit.required, buffer: fit.buffer, reduce_buffer: fit.reduce_buffer, scaled: fit.quotes.some((q) => q.scaled), dropped: fit.dropped.length };
   for (const q of fit.quotes) {
     await submit(client, st, cap, { side: q.side, size: +q.size.toFixed(4), price: q.price, leverage: q.reduces ? policy.caps.reduce_order_leverage : cell.leverage, tif: "gtc", leg: q.reduces ? "quote-reduce" : "quote" }, row.orders);
   }

@@ -20,7 +20,8 @@
     "reduce_order_leverage": 20,
     "max_price_deviation_from_mark": 0.01,
     "min_order_size_xrp": 1,
-    "mm_free_margin_buffer": 0.2
+    "mm_free_margin_buffer": 0.2,
+    "mm_reduce_margin_buffer": 0.02
   },
   "strategies": ["trend", "meanrev", "carry", "mm"],
   "leverages": [2, 5, 10],

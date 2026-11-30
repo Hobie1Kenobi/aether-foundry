@@ -11,7 +11,7 @@ See `docs/perps-sandbox/SCORECARD.md`. Run on the box via `/workspace/foundry-op
   ticks are never replayed. Every journal row carries `gap_seconds` (wall time since the previous tick,
   persisted across restarts), `mono_gap_seconds` (in-process monotonic time) and `missed_ticks`; a wall gap
   far above the monotonic gap means the host was frozen, not that the loop drifted. Gaps > 1.5 intervals
-  are logged. MM quotes are sized to free margin x (1 - `caps.mm_free_margin_buffer`), reduce quotes first,
+  are logged. MM quotes are sized to free margin x (1 - `caps.mm_free_margin_buffer`); reduce quotes go first against free x (1 - `caps.mm_reduce_margin_buffer`) so a margin-starved cell can still unwind,
   matching the orchestrator's reserve-at-placement check (size x price / leverage), so they are not rejected.
 - `scorer.js` — nightly scorecard and weekly Thompson-sampling reallocation.
 - `scorecard.js` — window scorecard: `npm run perps:scorecard -- --from 2026-11-29T19:00-06:00 [--to now] [--out DIR] [--json]`.
