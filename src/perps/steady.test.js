@@ -94,15 +94,22 @@ test("fitQuotesToMargin: total reservation stays within free x (1 - buffer); red
   assert.ok(fit.quotes.filter((q) => q.reduces).every((q) => q.size === 73.5), "reduces fully funded first");
   const tiny = risk.fitQuotesToMargin(quotes, Object.assign({}, args, { free: 0.3 }));
   assert.ok(tiny.quotes.every((q) => q.size >= 1));
-  assert.ok(tiny.quotes.reduce((a, q) => a + req(q), 0) <= 0.3 * 0.8 + 1e-9);
+  assert.ok(tiny.quotes.reduce((a, q) => a + req(q), 0) <= 0.3 * 0.98 + 1e-9, "reduces may use free x (1 - reduce buffer)");
+  assert.ok(tiny.quotes.every((q) => q.reduces), "opening quotes get nothing once reduces used the opening budget");
   assert.equal(risk.fitQuotesToMargin(quotes, Object.assign({}, args, { free: 0.01 })).quotes.length, 0);
   assert.equal(risk.fitQuotesToMargin(quotes, Object.assign({}, args, { free: 1000 })).quotes.every((q) => !q.scaled), true, "ample margin -> unchanged");
+  // margin-starved short (the live MM_10X case: free 0.0496): reduce bids still fit at the minimum so it can unwind
+  const starved = risk.fitQuotesToMargin([{ side: "long", price: 0.93, size: 60, reduces: true }, { side: "long", price: 0.925, size: 60, reduces: true }, { side: "short", price: 0.94, size: 30, reduces: false }],
+    Object.assign({}, args, { free: 0.04955923, reduceBuffer: 0.02 }));
+  assert.equal(starved.quotes.length, 1);
+  assert.deepEqual([starved.quotes[0].side, starved.quotes[0].size, starved.quotes[0].reduces], ["long", 1, true]);
+  assert.ok(starved.required <= 0.04955923 * 0.98 + 1e-12);
   const bad = JSON.parse(fs.readFileSync(POLICY_FILE, "utf8")); bad.caps.mm_free_margin_buffer = 0;
   assert.throws(() => risk.validatePolicy(bad), /mm_free_margin_buffer/);
 });
 
 test("MM cell under the orchestrator's reservation rule: no rejected quotes even with little free margin", async () => {
-  for (const avail of ["0.31", "1.3", "7.17", "60"]) {
+  for (const avail of ["0.0496", "0.31", "1.3", "7.17", "60"]) {
     const dir = tmpdir();
     const policy = policyCopy(dir);
     const client = reservingClient("rMM10", { equity: "35.5", available_margin: avail, used_margin: "30", xrp_balance: "40", unrealized_pnl: "0" });

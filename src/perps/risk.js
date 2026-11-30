@@ -21,6 +21,7 @@ function validatePolicy(p) {
   if (c.drawdown_flatten_pause !== 0.5) errs.push("drawdown_flatten_pause must be 0.5");
   if (!(Number.isInteger(c.daily_order_cap_per_cell) && c.daily_order_cap_per_cell > 0)) errs.push("daily_order_cap_per_cell must be a positive integer");
   if (c.mm_free_margin_buffer !== undefined && !(c.mm_free_margin_buffer >= 0.05 && c.mm_free_margin_buffer <= 0.9)) errs.push("mm_free_margin_buffer must be in [0.05, 0.9]");
+  if (c.mm_reduce_margin_buffer !== undefined && !(c.mm_reduce_margin_buffer >= 0.01 && c.mm_reduce_margin_buffer <= (c.mm_free_margin_buffer || 0.9))) errs.push("mm_reduce_margin_buffer must be in [0.01, mm_free_margin_buffer]");
   if (c.reduce_order_leverage !== 20) errs.push("reduce_order_leverage must be 20 (upstream margin pre-check quirk)");
   for (const cell of p.cells || []) {
     if (![2, 5, 10].includes(cell.leverage)) errs.push(`${cell.id}: leverage must be 2, 5 or 10`);
@@ -90,31 +91,38 @@ function planFlatten({ net, mark, book, policy }) {
 /**
  * Fit market-maker quotes to the cell's FREE margin so the orchestrator's reserve-at-placement check
  * (required = size x price / order leverage, summed over this user's resting orders) does not reject
- * them. Budget = free x (1 - buffer). Reducing quotes (sent at the reduce leverage, cheap to reserve)
- * are funded first; opening quotes share what is left pro rata. Quotes that end up below the minimum
- * order size are dropped rather than sent to be rejected. Pure.
+ * them. Reducing quotes (sent at the reduce leverage) are funded first against free x (1 - reduceBuffer):
+ * they shrink inventory and free margin when they fill, so a margin-starved cell can still unwind.
+ * Opening quotes then share free x (1 - buffer) minus what the reduces reserved. Within a group sizes
+ * scale pro rata; a quote scaled below the minimum is bumped to the minimum if that is affordable, else
+ * dropped (never sent to be rejected). Pure.
  */
-function fitQuotesToMargin(quotes, { free, buffer, minSize, cellLeverage, reduceLeverage }) {
-  const buf = Math.max(0, Math.min(0.9, Number.isFinite(Number(buffer)) ? Number(buffer) : 0.2));
-  const budget = Math.max(0, Number(free) || 0) * (1 - buf);
+function fitQuotesToMargin(quotes, { free, buffer, reduceBuffer, minSize, cellLeverage, reduceLeverage }) {
+  const clampBuf = (b, d) => Math.max(0, Math.min(0.9, Number.isFinite(Number(b)) ? Number(b) : d));
+  const buf = clampBuf(buffer, 0.2);
+  const rbuf = Math.min(buf, clampBuf(reduceBuffer, 0.02));
+  const f = Math.max(0, Number(free) || 0);
   const levOf = (q) => (q.reduces ? reduceLeverage : cellLeverage);
   const reqOf = (q, size) => (size * q.price) / levOf(q);
   const out = []; const dropped = [];
-  let left = budget;
-  const fitGroup = (group) => {
+  let used = 0;
+  const fitGroup = (group, budget) => {
+    let left = Math.max(0, budget - used);
     const want = group.reduce((a, q) => a + reqOf(q, q.size), 0);
     const scale = want > 0 ? Math.min(1, left / want) : 0;
     for (const q of group) {
-      const size = Math.floor(q.size * scale * 1e4) / 1e4;
+      const affordable = q.price > 0 ? Math.floor(((left * levOf(q)) / q.price) * 1e4) / 1e4 : 0;
+      let size = Math.floor(q.size * scale * 1e4) / 1e4;
+      if (size < minSize) size = Math.min(q.size, minSize);
+      size = Math.min(size, affordable);
       if (size < minSize || !(q.price > 0)) { dropped.push(Object.assign({}, q, { fitted_size: size })); continue; }
-      out.push(Object.assign({}, q, { size, scaled: scale < 1 }));
-      left -= reqOf(q, size);
+      out.push(Object.assign({}, q, { size, scaled: size < q.size }));
+      left -= reqOf(q, size); used += reqOf(q, size);
     }
   };
-  fitGroup(quotes.filter((q) => q.reduces));
-  fitGroup(quotes.filter((q) => !q.reduces));
-  const required = out.reduce((a, q) => a + reqOf(q, q.size), 0);
-  return { quotes: out, dropped, free: +(Number(free) || 0).toFixed(8), budget: +budget.toFixed(8), required: +required.toFixed(8), buffer: buf };
+  fitGroup(quotes.filter((q) => q.reduces), f * (1 - rbuf));
+  fitGroup(quotes.filter((q) => !q.reduces), f * (1 - buf));
+  return { quotes: out, dropped, free: +f.toFixed(8), budget: +(f * (1 - buf)).toFixed(8), reduce_budget: +(f * (1 - rbuf)).toFixed(8), required: +used.toFixed(8), buffer: buf, reduce_buffer: rbuf };
 }
 
 function drawdown(peak, equity) {
