@@ -24,6 +24,7 @@ function validatePolicy(p) {
   if (c.mm_reduce_margin_buffer !== undefined && !(c.mm_reduce_margin_buffer >= 0.01 && c.mm_reduce_margin_buffer <= (c.mm_free_margin_buffer || 0.9))) errs.push("mm_reduce_margin_buffer must be in [0.01, mm_free_margin_buffer]");
   if (c.taker_free_margin_buffer !== undefined && !(c.taker_free_margin_buffer >= 0.05 && c.taker_free_margin_buffer <= 0.9)) errs.push("taker_free_margin_buffer must be in [0.05, 0.9]");
   if (c.fee_rate !== undefined && !(c.fee_rate >= 0 && c.fee_rate <= 0.01)) errs.push("fee_rate must be in [0, 0.01]");
+  if (c.collateral_haircut !== undefined && !(c.collateral_haircut > 0 && c.collateral_haircut <= 1)) errs.push("collateral_haircut must be in (0, 1]");
   if (c.reduce_order_leverage !== 20) errs.push("reduce_order_leverage must be 20 (upstream margin pre-check quirk)");
   for (const cell of p.cells || []) {
     if (![2, 5, 10].includes(cell.leverage)) errs.push(`${cell.id}: leverage must be 2, 5 or 10`);

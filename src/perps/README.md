@@ -19,5 +19,7 @@ See `docs/perps-sandbox/SCORECARD.md`. Run on the box via `/workspace/foundry-op
 - `scorecard.js` — window scorecard: `npm run perps:scorecard -- --from 2026-11-29T19:00-06:00 [--to now] [--out DIR] [--json]`.
   Per cell: start/end equity, profit after fees (net of collateral deposits), realized, unrealized, fees, funding,
   fills (engine fill events, maker + taker), rejected orders, max drawdown; ranks; strategy totals; tick-gap stats;
-  and a capped PROPOSED reallocation. It never moves funds. Label: "sandbox, test XRP, house practice, not revenue".
+  and a capped PROPOSED reallocation. It never moves funds. Collateral deposits (capital injections, e.g. faucet
+  top-ups) are valued at deposit XRP x mark x `caps.collateral_haircut` and excluded from profit, drawdown and the
+  nightly scorer/bandit return; `event: "capital_injection"` journal rows are listed separately. Label: "sandbox, test XRP, house practice, not revenue".
 - `standin/mock_margin_engine.py` — Aether-authored stand-in for the SGX margin engine (tests + box sandbox).
