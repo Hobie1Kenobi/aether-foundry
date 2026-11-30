@@ -129,6 +129,13 @@
       "pay_to": "rDbkEYdqLHcnWAHAVFwhH6KM6puCPbXNgs",
       "drops": "1576",
       "source": "CDP bazaar 2026-10-23 (scratch/peerprobe/run-2026-10-23am); query params are the shop's OpenAPI examples; XRP drops float with the shop's XRP-USD quote"
+    },
+    {
+      "url": "https://alsp.vercel.app/api/xrpl/paid-resource",
+      "method": "GET",
+      "network": "xrpl:1",
+      "pay_to": "rMRaxFZnyNHmqfafLbAdGbi9cHi24UhiaG",
+      "source": "x402 xrpl:1 discovery 2026-11-30 (unpaid probe HTTPS 402); seller says paid access not enabled until settlement verification is deployed; Hobie approved adding 2026-11-30"
     }
   ]
 }
