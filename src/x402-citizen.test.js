@@ -77,7 +77,7 @@ describe("citizen buyer", () => {
       "https://x402.cryptobuddy.com.au/crypto/australia/best?asset=XRP&amount=5000&side=buy",
       "https://agentxr.agentic-swarm-marketplace.com/sku/ledger-index",
     ]);
-    const sgw = filed.urls.slice(4);
+    const sgw = filed.urls.slice(4, 18);
     assert.equal(sgw.length, 14);
     for (const row of sgw) {
       assert.match(row.url, /^https:\/\/api\.stablecoingateways\.com\/v1\//);
@@ -86,6 +86,11 @@ describe("citizen buyer", () => {
       assert.equal(row.pay_to, "rDbkEYdqLHcnWAHAVFwhH6KM6puCPbXNgs");
       assert.ok(Number(row.drops) > 0 && Number(row.drops) <= 10000);
     }
+    const alsp = filed.urls.slice(18);
+    assert.equal(alsp.length, 1);
+    assert.equal(alsp[0].url, "https://alsp.vercel.app/api/xrpl/paid-resource");
+    assert.equal(alsp[0].network, "xrpl:1");
+    assert.equal(alsp[0].pay_to, "rMRaxFZnyNHmqfafLbAdGbi9cHi24UhiaG");
     assert.equal(new Set(filed.urls.map((row) => (typeof row === "string" ? row : row.url))).size, filed.urls.length);
     assert.equal(filed.network, "xrpl:1");
     const loaded = citizen.loadCandidates(citizen.CANDIDATES);
