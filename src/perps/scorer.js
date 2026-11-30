@@ -47,13 +47,19 @@ function sharpe(hourly) {
 /** Score one CT day from journal rows (+ engine events for liquidations). Pure given its inputs. */
 function scoreDay(policy, day, journalRows, engineEvents) {
   const cells = {};
-  for (const cell of policy.cells) cells[cell.id] = { cell: cell.id, strategy: cell.strategy, leverage: cell.leverage, address: null, eq: [], hourly: new Map(), first: null, last: null, orders: 0, fills: 0 };
+  for (const cell of policy.cells) cells[cell.id] = { cell: cell.id, strategy: cell.strategy, leverage: cell.leverage, address: null, eq: [], hourly: new Map(), first: null, last: null, orders: 0, fills: 0, dep: 0 };
   for (const row of journalRows) {
     if (!row.cell || !cells[row.cell] || !row.account || ctDayOf(row.ts) !== day) continue;
     const c = cells[row.cell];
     c.address = row.address || c.address;
-    c.eq.push(row.account.equity);
-    c.hourly.set(row.ts.slice(0, 13), row.account.equity);
+    // deposit-adjusted equity: a collateral increase (capital injection) is valued at mark x haircut and
+    // removed, so neither the daily return nor the bandit ever treats a deposit as performance
+    if (c.last && c.last.account && (row.account.xrp || 0) !== (c.last.account.xrp || 0)) {
+      const mk = Number((row.market && (row.market.mark || row.market.index)) || 0);
+      c.dep += ((row.account.xrp || 0) - (c.last.account.xrp || 0)) * mk * Number((policy.caps && policy.caps.collateral_haircut) || 0.9);
+    }
+    c.eq.push(row.account.equity - c.dep);
+    c.hourly.set(row.ts.slice(0, 13), row.account.equity - c.dep);
     if (!c.first) c.first = row; c.last = row;
     for (const o of row.orders || []) { if (o.status !== "skipped") c.orders += 1; c.fills += (o.trades || []).length; }
   }
@@ -68,7 +74,8 @@ function scoreDay(policy, day, journalRows, engineEvents) {
     out.push({
       cell: c.cell, strategy: c.strategy, leverage: c.leverage, samples: c.eq.length,
       equity_start: +a0.equity.toFixed(6), equity_end: +a1.equity.toFixed(6),
-      return: a0.equity > 0 ? +(a1.equity / a0.equity - 1).toFixed(6) : null,
+      return: a0.equity > 0 ? +((a1.equity - c.dep) / a0.equity - 1).toFixed(6) : null,
+      deposit_equity_value: +c.dep.toFixed(6),
       sharpe_annualized_hourly: (() => { const s = sharpe([...c.hourly.values()]); return s === null ? null : +s.toFixed(3); })(),
       max_drawdown: +maxDrawdown(c.eq).toFixed(6),
       liquidations: liq[c.address] || 0,

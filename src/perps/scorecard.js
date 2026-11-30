@@ -89,9 +89,12 @@ function buildScorecard(policy, journalRows, engineEvents, fromMs, toMs, opts) {
   const cells = {};
   for (const cell of policy.cells) cells[cell.id] = { cell: cell.id, strategy: cell.strategy, leverage: cell.leverage, address: null, rows: [], orders: 0, rejected: 0, journal_fills: 0, unfunded_rows: 0 };
   const tickTimes = [];
+  const injections = [];
+  const haircut = Number((policy.caps && policy.caps.collateral_haircut) || 0.9);
   for (const row of journalRows) {
     const t = Date.parse(row.ts);
     if (!(t >= fromMs && t <= toMs)) continue;
+    if (row.event === "capital_injection") { if (cells[row.cell]) injections.push(row); continue; }
     if (row.cell) tickTimes.push(t);
     const c = row.cell && cells[row.cell];
     if (!c || !row.account) continue;
@@ -118,14 +121,26 @@ function buildScorecard(policy, journalRows, engineEvents, fromMs, toMs, opts) {
   for (const c of Object.values(cells)) {
     if (!c.rows.length) { out.push({ cell: c.cell, strategy: c.strategy, leverage: c.leverage, samples: 0, unfunded_rows: c.unfunded_rows }); continue; }
     const a0 = c.rows[0].account; const a1 = c.rows[c.rows.length - 1].account;
-    const dd = drawdowns(c.rows.map((r) => r.account.equity));
+    // Collateral deposits (capital injections) raise equity by xrp x mark x haircut (stand-in engine
+    // valuation). Value each collateral change at the mark of the row where it first appears, so a
+    // deposit is never counted as profit, and measure drawdown on deposit-adjusted equity.
+    let depositValue = 0; const adjusted = [];
+    for (let i = 0; i < c.rows.length; i += 1) {
+      if (i > 0) {
+        const dx = (c.rows[i].account.xrp || 0) - (c.rows[i - 1].account.xrp || 0);
+        const mk = Number((c.rows[i].market && (c.rows[i].market.mark || c.rows[i].market.index)) || 0);
+        if (dx) depositValue += dx * mk * haircut;
+      }
+      adjusted.push(c.rows[i].account.equity - depositValue);
+    }
+    const dd = drawdowns(adjusted);
     const deposits = (a1.xrp || 0) - (a0.xrp || 0);
     const change = a1.equity - a0.equity;
     out.push({
       cell: c.cell, strategy: c.strategy, leverage: c.leverage, samples: c.rows.length,
       first_ct: ct(Date.parse(c.rows[0].ts)), last_ct: ct(Date.parse(c.rows[c.rows.length - 1].ts)),
       equity_start: r4(a0.equity), equity_end: r4(a1.equity), equity_change: r4(change),
-      net_deposits: r4(deposits), profit_after_fees: r4(change - deposits),
+      net_deposits: r4(deposits), deposit_equity_value: r4(depositValue), profit_after_fees: r4(change - depositValue),
       realized: r4(a1.realized - a0.realized), unrealized_end: r4(a1.upnl), unrealized_change: r4(a1.upnl - a0.upnl),
       fees: r4(a1.fees - a0.fees), funding_received: r4(-((a1.funding_paid || 0) - (a0.funding_paid || 0))),
       fills: engineFills[c.address] !== undefined ? engineFills[c.address] : c.journal_fills,
@@ -150,6 +165,7 @@ function buildScorecard(policy, journalRows, engineEvents, fromMs, toMs, opts) {
   const interval = Number(policy.interval_ms) || 120000;
   return {
     label: LABEL,
+    collateral_haircut: haircut,
     window: { from: new Date(fromMs).toISOString(), to: new Date(toMs).toISOString(), from_ct: ct(fromMs), to_ct: ct(toMs) },
     generated_at: new Date(options.nowMs || Date.now()).toISOString(),
     totals: { profit_after_fees: r4(scored.reduce((a, c) => a + c.profit_after_fees, 0)), cells_scored: scored.length },
@@ -157,11 +173,13 @@ function buildScorecard(policy, journalRows, engineEvents, fromMs, toMs, opts) {
     ranking: { by_profit_after_fees: byProfit.map((c) => c.cell), by_worst_drawdown: byDd.map((c) => c.cell) },
     strategies: Object.values(strategies).sort((a, b) => b.profit_after_fees - a.profit_after_fees),
     gaps: gapStats(tickTimes, fromMs, toMs, interval),
+    capital_injections: injections.map((r) => ({ ts: r.ts, cell: r.cell, xrp: r.xrp, tx: r.tx_hash, note: r.note || "capital injection, not profit" })),
     proposed_reallocation: proposeReallocation(out, Object.assign({ depositCap: policy.caps && policy.caps.max_deposit_xrp_per_cell }, options.realloc || {})),
   };
 }
 
 function toMarkdown(card) {
+  const haircutNote = `${card.collateral_haircut || 0.9}`;
   const f = (x, d = 2) => (x === null || x === undefined ? "—" : (x > 0 ? "+" : "") + x.toFixed(d));
   const n = (x, d = 2) => (x === null || x === undefined ? "—" : x.toFixed(d));
   const L = [`# Perps practice scorecard — ${card.window.from_ct} to ${card.window.to_ct} CT`, "", `> **${card.label}.** Stand-in margin engine; the 12 cells mostly trade with each other.`, "",
@@ -171,16 +189,20 @@ function toMarkdown(card) {
     "|---|---|---|---|---|---|---|---|---|---|---|---|---|"];
   const scored = card.cells.filter((c) => c.samples).sort((a, b) => a.rank_profit - b.rank_profit);
   for (const c of scored) {
-    L.push(`| ${c.rank_profit} | ${c.cell} | ${n(c.equity_start)} | ${n(c.equity_end)} | ${f(c.profit_after_fees)}${c.net_deposits ? ` (deposits ${f(c.net_deposits)})` : ""} | ${f(c.realized)} | ${f(c.unrealized_end)} | ${n(c.fees)} | ${f(c.funding_received, 3)} | ${c.fills} | ${c.rejected_orders} | ${(c.max_drawdown * 100).toFixed(1)}% (${n(c.max_drawdown_xrp)}) | ${c.rank_worst_drawdown} |`);
+    L.push(`| ${c.rank_profit} | ${c.cell} | ${n(c.equity_start)} | ${n(c.equity_end)} | ${f(c.profit_after_fees)}${c.net_deposits ? ` (excl. ${f(c.net_deposits)} XRP deposited)` : ""} | ${f(c.realized)} | ${f(c.unrealized_end)} | ${n(c.fees)} | ${f(c.funding_received, 3)} | ${c.fills} | ${c.rejected_orders} | ${(c.max_drawdown * 100).toFixed(1)}% (${n(c.max_drawdown_xrp)}) | ${c.rank_worst_drawdown} |`);
   }
   for (const c of card.cells.filter((x) => !x.samples)) L.push(`| — | ${c.cell} | no funded rows in window | | | | | | | | | | |`);
-  L.push("", "Profit after fees = equity change minus net collateral deposits (equity is already net of fees and funding). Fills come from the stand-in engine's fill events (maker and taker).", "",
+  L.push("", "Profit after fees = equity change minus the equity value of collateral deposits (deposit XRP x mark x haircut ${haircutNote}); capital injections are never profit. Equity is already net of fees and funding; drawdown uses deposit-adjusted equity. Fills come from the stand-in engine's fill events (maker and taker).", "",
     "## Strategy totals (sum of 2x/5x/10x)", "", "| strategy | profit after fees | realized | fees | funding rcvd | fills | rejected |", "|---|---|---|---|---|---|---|");
   for (const s of card.strategies) L.push(`| ${s.strategy} | ${f(s.profit_after_fees)} | ${f(s.realized)} | ${n(s.fees)} | ${f(s.funding_received, 3)} | ${s.fills} | ${s.rejected_orders} |`);
   const g = card.gaps;
   L.push("", "## Tick gaps", "", `- Ticks: ${g.ticks} (≈${g.expected_ticks} expected at ${g.interval_s}s); median gap ${g.median_gap_s}s`,
     `- Gaps over 6 min: ${g.gaps_over_6min}; longest ${g.longest_gap ? `${Math.round(g.longest_gap.seconds / 60 * 10) / 10} min (${g.longest_gap.from_ct} to ${g.longest_gap.to_ct} CT)` : "—"}`,
     `- Time without ticks: ${g.time_without_ticks_h} h of ${g.span_h} h (tick coverage ${g.coverage === null ? "—" : `${(g.coverage * 100).toFixed(1)}%`})`);
+  if (card.capital_injections && card.capital_injections.length) {
+    L.push("", "## Capital injections (faucet test XRP; not profit, not revenue)", "");
+    for (const j of card.capital_injections) L.push(`- ${j.ts.slice(0, 16)}Z ${j.cell}: +${j.xrp} test XRP collateral (${String(j.tx || "").slice(0, 10)}…)`);
+  }
   const r = card.proposed_reallocation;
   L.push("", "## Proposed reallocation (proposal only — no funds moved)", "",
     `Rules: up to ${r.rules.total_cap_xrp} test XRP total, ≤${r.rules.per_cell_cap_xrp} per cell, bottom ${r.rules.k} → top ${r.rules.k} by profit after fees; donors keep ≥${r.rules.donor_floor_xrp} XRP collateral; recipients stay ≤${r.rules.recipient_deposit_cap_xrp} XRP.`, "");

@@ -250,3 +250,23 @@ test("main loop: host frozen DURING the sleep -> exactly one catch-up tick, then
   assert.equal(rows[2].missed_ticks, 1);
   assert.deepEqual([gaps[0], gaps[2], gaps[3]], [120, 120, 120], `no second back-to-back catch-up: ${gaps}`);
 });
+
+test("scorecard: a capital injection (faucet deposit) is valued at mark x haircut and never counted as profit", () => {
+  const policy = JSON.parse(fs.readFileSync(POLICY_FILE, "utf8"));
+  const t0 = Date.parse("2026-11-30T16:00:00Z");
+  const mk = 0.93; const h = policy.caps.collateral_haircut;
+  const row = (i, equity, xrp) => ({ ts: new Date(t0 + i * 120000).toISOString(), cell: "CARRY_10X", address: "rC10", market: { mark: mk, index: mk }, account: { equity, xrp, realized: 0, upnl: 0, fees: 0, funding_paid: 0 }, orders: [] });
+  const dep = 10 * mk * h; // 8.37 equity from 10 XRP
+  const rows = [row(0, 25.7, 40), row(1, 25.5, 40), { ts: new Date(t0 + 150000).toISOString(), cell: "CARRY_10X", event: "capital_injection", xrp: 10, tx_hash: "ABCDEF0123456789", sandbox: true },
+    row(2, 25.5 + dep, 50), row(3, 25.9 + dep, 50)];
+  const card = scorecard.buildScorecard(policy, rows, [], t0, t0 + 3600000, { nowMs: t0 + 3600000 });
+  const c = card.cells.find((x) => x.cell === "CARRY_10X");
+  assert.equal(c.net_deposits, 10);
+  assert.ok(Math.abs(c.profit_after_fees - 0.2) < 1e-3, `profit excludes the deposit: ${c.profit_after_fees}`);
+  assert.ok(Math.abs(c.max_drawdown_xrp - 0.2) < 1e-3, "drawdown on deposit-adjusted equity");
+  assert.equal(card.gaps.ticks, 4, "injection rows are not ticks");
+  assert.equal(card.capital_injections.length, 1);
+  const day = scorer.scoreDay(policy, "2026-11-30", rows, []).cells.find((x) => x.cell === "CARRY_10X");
+  assert.ok(Math.abs(day.return - 0.2 / 25.7) < 1e-4, `nightly scorer/bandit return excludes the deposit: ${day.return}`);
+  assert.match(scorecard.toMarkdown(card), /Capital injections \(faucet test XRP; not profit, not revenue\)/);
+});

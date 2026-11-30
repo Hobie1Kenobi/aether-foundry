@@ -23,7 +23,8 @@
     "mm_free_margin_buffer": 0.2,
     "mm_reduce_margin_buffer": 0.02,
     "taker_free_margin_buffer": 0.2,
-    "fee_rate": 0.0005
+    "fee_rate": 0.0005,
+    "collateral_haircut": 0.9
   },
   "strategies": ["trend", "meanrev", "carry", "mm"],
   "leverages": [2, 5, 10],
