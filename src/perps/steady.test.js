@@ -49,6 +49,9 @@ test("planNextDeadline: on schedule keeps cadence; behind schedule runs once now
   assert.deepEqual(supervisor.planNextDeadline(0, 500, 120000), { next: 120000, skipped: 0 });
   assert.deepEqual(supervisor.planNextDeadline(0, 120400, 120000), { next: 120400, skipped: 0 }, "slight overrun -> immediately, nothing skipped");
   assert.deepEqual(supervisor.planNextDeadline(0, 1475000, 120000), { next: 1475000, skipped: 11 }, "24.6 min freeze -> one tick now, 11 dropped");
+  assert.deepEqual(supervisor.planNextDeadline(0, 291500, 120000, 291000), { next: 411000, skipped: 2 }, "tick started late (frozen in sleep) was the catch-up -> next is a full interval later");
+  assert.deepEqual(supervisor.planNextDeadline(0, 215000, 120000, 209000), { next: 329000, skipped: 1 }, "late by less than an interval still re-anchors (no 31 s follow-up tick)");
+  assert.deepEqual(supervisor.planNextDeadline(0, 3500, 120000, 3000), { next: 120000, skipped: 0 }, "a few seconds late keeps the grid");
 });
 
 test("main loop: wall-clock deadlines; a frozen host yields one catch-up tick, gap logged, gap_seconds journalled", async () => {
@@ -225,4 +228,25 @@ test("carry/trend/meanrev cells under the orchestrator + engine margin rules: no
     else { assert.equal(row.decision, "trade"); assert.equal(row.orders[0].side, "short"); }
     if (avail === "200") assert.equal(row.margin.scaled, false, "ample margin leaves the planned size alone");
   }
+});
+
+test("main loop: host frozen DURING the sleep -> exactly one catch-up tick, then back to 120 s", async () => {
+  const dir = tmpdir();
+  const policy = policyCopy(dir);
+  let wall = Date.parse("2026-11-30T16:00:00Z"); let mono = 0; let frozen = false;
+  const client = reservingClient("rMM10", { equity: "35", available_margin: "20", used_margin: "15", xrp_balance: "40" });
+  let ticks = 0; let stop;
+  await supervisor.main([], {
+    env: { FOUNDRY_PERPS_SUPERVISOR: "yes" }, policy, clients: { MM_10X: client }, publicClient: pub, fetch: testnetFetch, scoring: false,
+    clock: () => new Date(wall), monoNow: () => mono, wallNow: () => wall,
+    sleep: async (ms) => { wall += ms; mono += ms; if (ticks === 2 && !frozen) { frozen = true; wall += 204000; } },
+    stdout: (s) => { if (/^\d{4}-.*MM_10X:/.test(s)) { ticks += 1; wall += 300; mono += 300; if (ticks >= 5) stop(); } },
+    stop: (fn) => { stop = fn; },
+  });
+  const rows = scorer.readJsonl(policy.journal).filter((r) => r.cell === "MM_10X");
+  assert.equal(rows.length, 5);
+  const gaps = rows.slice(1).map((r) => Math.round(r.gap_seconds));
+  assert.ok(gaps[1] > 200, `one late catch-up tick: ${gaps}`);
+  assert.equal(rows[2].missed_ticks, 1);
+  assert.deepEqual([gaps[0], gaps[2], gaps[3]], [120, 120, 120], `no second back-to-back catch-up: ${gaps}`);
 });
