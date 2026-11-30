@@ -32,14 +32,19 @@ const LABEL = "sandbox: stand-in margin engine; house practice, not revenue";
 const MIN_INTERVAL_MS = 30000;
 const HISTORY_MAX = 600;
 const SLEEP_CHUNK_MS = 5000;
+const LATE_MS = 15000; // a tick starting this late after its deadline is the post-gap catch-up tick
 
 /**
- * Next wall-clock deadline after a tick that was due at `last`. On schedule -> last + interval.
- * Behind schedule (tick overran, or the host was frozen) -> run now, once, and re-anchor from now;
- * `skipped` counts whole intervals that were dropped (never replayed). Pure.
+ * Next wall-clock deadline after a tick that was due at `last` and actually started at `started`.
+ * On schedule -> last + interval. If the tick itself started late by more than `lateMs` (host frozen
+ * during the sleep), it WAS the single catch-up tick: re-anchor to started + interval. If the tick overran
+ * into the next slot -> run now, once, and re-anchor. `skipped` counts whole intervals dropped (never
+ * replayed). Pure.
  */
-function planNextDeadline(last, now, interval) {
+function planNextDeadline(last, now, interval, started, lateMs) {
   const next = last + interval;
+  const s = started === undefined ? last : started;
+  if (s - last > (lateMs === undefined ? LATE_MS : lateMs)) return { next: s + interval, skipped: Math.max(0, Math.floor((s - last) / interval)) };
   if (next > now) return { next, skipped: 0 };
   return { next: now, skipped: Math.max(0, Math.floor((now - last) / interval) - 1) };
 }
@@ -333,13 +338,14 @@ async function main(argv, deps) {
   // gap the loop runs ONE catch-up tick on current prices and re-anchors; missed ticks are never replayed.
   let deadline = wallNow();
   while (!stopped) {
+    const started = wallNow();
     try {
       const rows = await tick(ctx);
       const g = ctx.lastGap;
       if (g && g.late) write(`${new Date(wallNow()).toISOString()} gap: ${g.gap_seconds}s since last tick (monotonic ${g.mono_gap_seconds === null ? "n/a" : `${g.mono_gap_seconds}s`}), ~${g.missed_ticks} tick(s) missed; ran one catch-up tick, nothing replayed\n`);
       summarize(rows);
     } catch (e) { write(`tick error: ${String(e.message || e).slice(0, 200)}\n`); }
-    const plan = planNextDeadline(deadline, wallNow(), interval);
+    const plan = planNextDeadline(deadline, wallNow(), interval, started);
     deadline = plan.next;
     while (!stopped) {
       const left = deadline - wallNow();
