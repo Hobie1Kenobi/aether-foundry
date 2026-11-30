@@ -31,6 +31,18 @@ const STRATEGIES = {
 const LABEL = "sandbox: stand-in margin engine; house practice, not revenue";
 const MIN_INTERVAL_MS = 30000;
 const HISTORY_MAX = 600;
+const SLEEP_CHUNK_MS = 5000;
+
+/**
+ * Next wall-clock deadline after a tick that was due at `last`. On schedule -> last + interval.
+ * Behind schedule (tick overran, or the host was frozen) -> run now, once, and re-anchor from now;
+ * `skipped` counts whole intervals that were dropped (never replayed). Pure.
+ */
+function planNextDeadline(last, now, interval) {
+  const next = last + interval;
+  if (next > now) return { next, skipped: 0 };
+  return { next: now, skipped: Math.max(0, Math.floor((now - last) / interval) - 1) };
+}
 
 function readCellSeeds(file, cells) {
   const out = {};
@@ -152,29 +164,57 @@ async function cellTick(ctx, cell, market, killed) {
   const nResting = Array.isArray(resting.body && resting.body.orders) ? resting.body.orders.length : null;
   if (moved < (d.requote_move || 0.001) && !invChanged && nResting) { row.decision = "quotes fresh"; row.resting = nResting; return row; }
   await client.cancelAll();
-  for (const q of d.quotes) {
-    if (q.size < policy.caps.min_order_size_xrp) continue;
+  // Size quotes to FREE margin (balance read above nets open positions only; our resting quotes were
+  // just cancelled), so the orchestrator's reserve-at-placement check does not reject them.
+  const fit = risk.fitQuotesToMargin(d.quotes.filter((q) => q.size >= policy.caps.min_order_size_xrp), {
+    free: acct.available, buffer: policy.caps.mm_free_margin_buffer, minSize: policy.caps.min_order_size_xrp,
+    cellLeverage: cell.leverage, reduceLeverage: policy.caps.reduce_order_leverage });
+  row.margin = { free: fit.free, budget: fit.budget, required: fit.required, buffer: fit.buffer, scaled: fit.quotes.some((q) => q.scaled), dropped: fit.dropped.length };
+  for (const q of fit.quotes) {
     await submit(client, st, cap, { side: q.side, size: +q.size.toFixed(4), price: q.price, leverage: q.reduces ? policy.caps.reduce_order_leverage : cell.leverage, tif: "gtc", leg: q.reduces ? "quote-reduce" : "quote" }, row.orders);
   }
-  st.quote_ref = ref; st.quote_net = acct.netSize;
-  row.decision = "requoted";
+  st.quote_ref = fit.quotes.length ? ref : null; st.quote_net = acct.netSize;
+  row.decision = fit.quotes.length ? "requoted" : "no quotes: free margin below minimum quote";
   return row;
+}
+
+/**
+ * Wall-clock vs monotonic gap since the previous tick. gap_seconds is wall time since the last tick
+ * (persisted across restarts); mono_gap_seconds is the in-process monotonic time. A wall gap far above
+ * the monotonic gap means the host/VM was frozen (monotonic clock stopped) rather than the loop drifting.
+ */
+function gapMeta(ctx) {
+  const interval = Number(ctx.intervalMs || ctx.policy.interval_ms) || 120000;
+  const prev = ctx.state.last_tick_at ? Date.parse(ctx.state.last_tick_at) : NaN;
+  const mono = ctx.monoNow ? ctx.monoNow() : Number(process.hrtime.bigint() / 1000000n);
+  const gap = Number.isFinite(prev) ? (ctx.now.getTime() - prev) / 1000 : null;
+  const monoGap = ctx.lastMono !== undefined && ctx.lastMono !== null ? (mono - ctx.lastMono) / 1000 : null;
+  ctx.lastMono = mono;
+  const late = gap !== null && gap * 1000 > interval * 1.5;
+  const missed = late ? Math.max(0, Math.round((gap * 1000) / interval) - 1) : 0;
+  return { gap_seconds: gap === null ? null : +gap.toFixed(3), mono_gap_seconds: monoGap === null ? null : +monoGap.toFixed(3), missed_ticks: missed, late };
 }
 
 async function tick(ctx) {
   const { policy } = ctx;
   ctx.now = ctx.clock ? ctx.clock() : new Date();
+  const g = gapMeta(ctx);
+  ctx.lastGap = g;
+  ctx.state.last_tick_at = ctx.now.toISOString();
+  const stamp = (row) => Object.assign(row, { gap_seconds: g.gap_seconds, mono_gap_seconds: g.mono_gap_seconds, missed_ticks: g.missed_ticks });
   const killed = fs.existsSync(policy.kill_file);
   let netId = null;
   try { netId = await xrplNetworkId(policy.xrpl_rpc, ctx.fetch); } catch (e) { netId = null; }
   if (netId !== policy.network_id_required) {
-    const row = { ts: ctx.now.toISOString(), decision: "refused: network", network_id: netId, label: LABEL, sandbox: true };
+    const row = stamp({ ts: ctx.now.toISOString(), decision: "refused: network", network_id: netId, label: LABEL, sandbox: true });
+    saveJson(ctx.stateFile, ctx.state);
     appendJournal(policy.journal, row);
     return [row];
   }
   let market;
   try { market = await marketSnapshot(ctx); } catch (e) {
-    const row = { ts: ctx.now.toISOString(), decision: "degraded: market data", error: String(e.message || e).slice(0, 200), label: LABEL, sandbox: true };
+    const row = stamp({ ts: ctx.now.toISOString(), decision: "degraded: market data", error: String(e.message || e).slice(0, 200), label: LABEL, sandbox: true });
+    saveJson(ctx.stateFile, ctx.state);
     appendJournal(policy.journal, row);
     return [row];
   }
@@ -187,6 +227,7 @@ async function tick(ctx) {
     try { row = await cellTick(ctx, cell, market, killed); } catch (e) {
       row = { ts: ctx.now.toISOString(), cell: cell.id, decision: "error", error: String(e.message || e).slice(0, 200), label: LABEL, sandbox: true };
     }
+    stamp(row);
     appendJournal(policy.journal, row);
     rows.push(row);
     // the book changed if this cell traded; refresh best prices for the next cell
@@ -274,12 +315,30 @@ async function main(argv, deps) {
   if (!options.clients) await warmHistory(ctx.state, ctx.fetch);
   const summarize = (rows) => write(`${new Date().toISOString()} ${rows.map((r) => `${r.cell || "-"}:${r.decision}${r.orders && r.orders.length ? `(${r.orders.length} orders)` : ""}`).join(" ")}\n`);
   if (args.includes("--once") || options.once) { summarize(await tick(ctx)); return 0; }
-  const interval = Math.max(MIN_INTERVAL_MS, Number(env.PERPS_INTERVAL_MS || ctx.policy.interval_ms));
+  const interval = Math.max(options.minIntervalMs || MIN_INTERVAL_MS, Number(env.PERPS_INTERVAL_MS || ctx.policy.interval_ms));
+  ctx.intervalMs = interval;
   let stopped = false;
   if (options.stop) options.stop(() => { stopped = true; });
+  const wallNow = options.wallNow || (() => Date.now());
+  const sleep = options.sleep || ((ms) => new Promise((r) => setTimeout(r, ms)));
+  // Self-scheduling against wall-clock deadlines: tick duration does not accumulate, and sleeps are
+  // chunked so a wall-clock jump (VM resumed from a pause) is noticed within SLEEP_CHUNK_MS. After a
+  // gap the loop runs ONE catch-up tick on current prices and re-anchors; missed ticks are never replayed.
+  let deadline = wallNow();
   while (!stopped) {
-    try { summarize(await tick(ctx)); } catch (e) { write(`tick error: ${String(e.message || e).slice(0, 200)}\n`); }
-    await new Promise((r) => setTimeout(r, interval));
+    try {
+      const rows = await tick(ctx);
+      const g = ctx.lastGap;
+      if (g && g.late) write(`${new Date(wallNow()).toISOString()} gap: ${g.gap_seconds}s since last tick (monotonic ${g.mono_gap_seconds === null ? "n/a" : `${g.mono_gap_seconds}s`}), ~${g.missed_ticks} tick(s) missed; ran one catch-up tick, nothing replayed\n`);
+      summarize(rows);
+    } catch (e) { write(`tick error: ${String(e.message || e).slice(0, 200)}\n`); }
+    const plan = planNextDeadline(deadline, wallNow(), interval);
+    deadline = plan.next;
+    while (!stopped) {
+      const left = deadline - wallNow();
+      if (left <= 0) break;
+      await sleep(Math.min(left, SLEEP_CHUNK_MS));
+    }
   }
   return 0;
 }
@@ -288,4 +347,4 @@ if (require.main === module) {
   main(process.argv.slice(2), { env: process.env }).then((code) => { if (code) process.exit(code); }).catch((e) => { process.stderr.write(`${String(e.message || e)}\n`); process.exit(1); });
 }
 
-module.exports = { tick, cellTick, main, buildContext, readCellSeeds, accountFrom, health, LABEL };
+module.exports = { tick, cellTick, main, buildContext, readCellSeeds, accountFrom, health, planNextDeadline, gapMeta, LABEL };

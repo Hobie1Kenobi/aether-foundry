@@ -20,6 +20,7 @@ function validatePolicy(p) {
   if (!(c.max_utilization > 0 && c.max_utilization <= 1)) errs.push("max_utilization must be in (0, 1]");
   if (c.drawdown_flatten_pause !== 0.5) errs.push("drawdown_flatten_pause must be 0.5");
   if (!(Number.isInteger(c.daily_order_cap_per_cell) && c.daily_order_cap_per_cell > 0)) errs.push("daily_order_cap_per_cell must be a positive integer");
+  if (c.mm_free_margin_buffer !== undefined && !(c.mm_free_margin_buffer >= 0.05 && c.mm_free_margin_buffer <= 0.9)) errs.push("mm_free_margin_buffer must be in [0.05, 0.9]");
   if (c.reduce_order_leverage !== 20) errs.push("reduce_order_leverage must be 20 (upstream margin pre-check quirk)");
   for (const cell of p.cells || []) {
     if (![2, 5, 10].includes(cell.leverage)) errs.push(`${cell.id}: leverage must be 2, 5 or 10`);
@@ -86,6 +87,36 @@ function planFlatten({ net, mark, book, policy }) {
   return [{ side, size: +Math.abs(net).toFixed(6), price: +price.toFixed(4), leverage: policy.caps.reduce_order_leverage, tif: "ioc", leg: "flatten" }];
 }
 
+/**
+ * Fit market-maker quotes to the cell's FREE margin so the orchestrator's reserve-at-placement check
+ * (required = size x price / order leverage, summed over this user's resting orders) does not reject
+ * them. Budget = free x (1 - buffer). Reducing quotes (sent at the reduce leverage, cheap to reserve)
+ * are funded first; opening quotes share what is left pro rata. Quotes that end up below the minimum
+ * order size are dropped rather than sent to be rejected. Pure.
+ */
+function fitQuotesToMargin(quotes, { free, buffer, minSize, cellLeverage, reduceLeverage }) {
+  const buf = Math.max(0, Math.min(0.9, Number.isFinite(Number(buffer)) ? Number(buffer) : 0.2));
+  const budget = Math.max(0, Number(free) || 0) * (1 - buf);
+  const levOf = (q) => (q.reduces ? reduceLeverage : cellLeverage);
+  const reqOf = (q, size) => (size * q.price) / levOf(q);
+  const out = []; const dropped = [];
+  let left = budget;
+  const fitGroup = (group) => {
+    const want = group.reduce((a, q) => a + reqOf(q, q.size), 0);
+    const scale = want > 0 ? Math.min(1, left / want) : 0;
+    for (const q of group) {
+      const size = Math.floor(q.size * scale * 1e4) / 1e4;
+      if (size < minSize || !(q.price > 0)) { dropped.push(Object.assign({}, q, { fitted_size: size })); continue; }
+      out.push(Object.assign({}, q, { size, scaled: scale < 1 }));
+      left -= reqOf(q, size);
+    }
+  };
+  fitGroup(quotes.filter((q) => q.reduces));
+  fitGroup(quotes.filter((q) => !q.reduces));
+  const required = out.reduce((a, q) => a + reqOf(q, q.size), 0);
+  return { quotes: out, dropped, free: +(Number(free) || 0).toFixed(8), budget: +budget.toFixed(8), required: +required.toFixed(8), buffer: buf };
+}
+
 function drawdown(peak, equity) {
   if (!(peak > 0)) return 0;
   return Math.max(0, 1 - equity / peak);
@@ -99,4 +130,4 @@ function ctDay(date) {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Chicago", year: "numeric", month: "2-digit", day: "2-digit" }).format(date || new Date());
 }
 
-module.exports = { loadPolicy, validatePolicy, budgetFor, clampTarget, planTakerOrders, planFlatten, drawdown, netSize, ctDay };
+module.exports = { loadPolicy, validatePolicy, budgetFor, clampTarget, planTakerOrders, planFlatten, fitQuotesToMargin, drawdown, netSize, ctDay };
