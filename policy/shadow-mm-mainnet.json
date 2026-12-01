@@ -1,0 +1,31 @@
+{
+  "label": "mainnet shadow, simulated, no orders, not revenue",
+  "mode": "read-only shadow (owner-approved t366u, step 1 of 3); places NO orders, holds NO keys, signs NOTHING",
+  "pair": { "base": "XRP", "quote": "RLUSD", "quote_currency_hex": "524C555344000000000000000000000000000000", "quote_issuer": "rMxCKbEDwqr76QuheSUMdEGf4B9xJ8m5De" },
+  "network_id_required": 0,
+  "rpc_hosts": ["https://xrplcluster.com", "https://s2.ripple.com", "https://s1.ripple.com"],
+  "interval_ms": 90000,
+  "book_limit": 100,
+  "virtual_notional_xrp": 1000,
+  "start_split_xrp": 0.5,
+  "utilization": 0.5,
+  "levels": 2,
+  "requote_move": 0.001,
+  "inventory_skew": 0.5,
+  "quote_expiry_seconds": 300,
+  "tx_fee_floor_drops": 12,
+  "count_cancel_and_create_per_refresh": true,
+  "reserve_xrp": { "base": 1, "trustline": 0.2, "per_offer": 0.2 },
+  "variants": [
+    { "id": "SHADOW_MM_HS20", "half_spread": 0.002, "mirrors": "MM_10X half spread (unleveraged spot)" },
+    { "id": "SHADOW_MM_HS30", "half_spread": 0.003, "mirrors": "MM_5X half spread (unleveraged spot)" },
+    { "id": "SHADOW_MM_HS40", "half_spread": 0.004, "mirrors": "MM_2X half spread (unleveraged spot)" }
+  ],
+  "graduation": {
+    "min_days": 14,
+    "max_drawdown_pct": 5,
+    "require_positive_net_pnl_xrp": true,
+    "require_positive_edge_vs_hold": true,
+    "next_step": "~100 XRP real pilot ONLY with Hobie's explicit later approval"
+  }
+}
