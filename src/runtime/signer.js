@@ -88,9 +88,15 @@ async function tryCandidates(urls, fn) {
   let last;
   for (let i = 0; i < urls.length; i += 1) {
     try {
-      return await fn(urls[i]);
+      const out = await fn(urls[i]);
+      hosts.recordEndpoint(urls[i], true);
+      return out;
     } catch (error) {
       last = error;
+      if (hosts.isTransportFailure(error)) hosts.recordEndpoint(urls[i], false, error);
+      if (i === urls.length - 1 && hosts.isTransportFailure(error) && !(error && error.code === "RPC")) {
+        throw policy.coded(`no approved Testnet RPC reachable (${String(error && error.message).slice(0, 80)})`, "RPC");
+      }
       if (i === urls.length - 1 || !hosts.isTransportFailure(error)) throw error;
     }
   }
@@ -203,14 +209,26 @@ function publicArchive(root, row, secrets) {
   return clean;
 }
 
+const RPC_TIMEOUT_MS = Number(process.env.FOUNDRY_RPC_TIMEOUT_MS) || 8000;
+
 async function rpcPost(httpUrl, wallet, method, params, fetchImpl) {
   policy.assertAgentRpc(httpUrl, wallet);
-  const response = await (fetchImpl || globalThis.fetch)(httpUrl, {
+  const init = {
     method: "POST",
     headers: { "content-type": "application/json", accept: "application/json" },
     body: JSON.stringify({ method, params: [params || {}] }),
-  });
-  const body = await response.json();
+  };
+  if (!fetchImpl && typeof AbortSignal !== "undefined" && AbortSignal.timeout) init.signal = AbortSignal.timeout(RPC_TIMEOUT_MS);
+  const response = await (fetchImpl || globalThis.fetch)(httpUrl, init);
+  // A gateway answer such as Cloudflare's text "error code: 502" is a transport failure, not a
+  // bad RPC reply; say so in the message so the next approved endpoint is tried.
+  if (response.status >= 500) throw policy.coded(`RPC ${method} HTTP ${response.status}`, "RPC");
+  let body;
+  try {
+    body = await response.json();
+  } catch {
+    throw policy.coded(`RPC ${method} non-JSON reply (HTTP ${response.status})`, "RPC");
+  }
   const result = body && body.result;
   if (!response.ok || !result || result.error || result.status === "error") {
     throw policy.coded(`RPC ${method} failed`, "RPC");
@@ -281,6 +299,7 @@ async function health(ctx) {
     wallets_ready: walletsReady(env),
     signing,
     mission_spend: false,
+    rpc: hosts.endpointState(),
   };
   policy.assertNoSeedFields(body);
   return { status: 200, body };
@@ -815,9 +834,21 @@ function startServer(ctx) {
       const code = error && error.code ? error.code : "FATAL";
       const message = policy.redact(error && error.message ? error.message : "signer failed", [env.FOUNDRY_SIGNER_TOKEN]);
       res.writeHead(statusFor(code), { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
-      res.end(JSON.stringify({ error: message, code }));
+      const failBody = { error: message, code };
+      if (code === "RPC") failBody.rpc = hosts.endpointState();
+      res.end(JSON.stringify(failBody));
     }
   });
+  hosts.setStateLogger((line) => console.log(`${new Date().toISOString()} signer ${line}`));
+  if (options.reprobeMs !== 0) {
+    // Re-probe the primary (and backups) every 5 min even when idle, so the active endpoint
+    // and /health state are fresh and a recovery of XRPL Labs is noticed and logged.
+    const timer = setInterval(() => {
+      health({ env }).catch(() => {});
+    }, options.reprobeMs || 300000);
+    if (timer.unref) timer.unref();
+    server.on("close", () => clearInterval(timer));
+  }
   server.listen(port, host);
   return server;
 }

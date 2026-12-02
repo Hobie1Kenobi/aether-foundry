@@ -144,6 +144,42 @@ function isTransportFailure(error) {
   return /fetch failed|timed out|timeout|aborted|ECONNREFUSED|ENOTFOUND|EAI_AGAIN|ECONNRESET|ETIMEDOUT|socket hang up|network error|other side closed|UND_ERR|HTTP 5\d\d|non-JSON/i.test(message);
 }
 
+// Endpoint health state. The configured primary (XRPL Labs) is always tried first on every
+// request, so the signer returns to it the moment it answers again. Nothing here ever makes a
+// backup the primary; callers still prove network id 1 on whatever endpoint answers.
+const state = { active: null, primary: null, failovers: 0, lastFailoverAt: null, lastOkAt: null, endpoints: {} };
+let stateLogger = null;
+function setStateLogger(fn) {
+  stateLogger = typeof fn === "function" ? fn : null;
+}
+function recordEndpoint(url, ok, error) {
+  const now = new Date().toISOString();
+  if (!state.primary) state.primary = url;
+  const e = state.endpoints[url] || (state.endpoints[url] = { ok: null, since: now, lastError: null, lastCheckedAt: null });
+  if (e.ok !== ok) e.since = now;
+  e.ok = ok;
+  e.lastCheckedAt = now;
+  e.lastError = ok ? null : String((error && error.message) || error).slice(0, 160);
+  if (ok) {
+    state.lastOkAt = now;
+    if (state.active !== url) {
+      const from = state.active;
+      state.active = url;
+      if (!from && url !== state.primary && stateLogger) stateLogger(`rpc FAILOVER (primary ${state.primary} not answering) -> ${url}`);
+      if (from) {
+        state.failovers += 1;
+        state.lastFailoverAt = now;
+        if (stateLogger) stateLogger(`rpc ${url === state.primary ? "RECOVERED to primary" : "FAILOVER"} ${from} -> ${url}`);
+      }
+    }
+  } else if (state.active === url) {
+    if (stateLogger) stateLogger(`rpc endpoint down ${url}: ${e.lastError}`);
+  }
+}
+function endpointState() {
+  return JSON.parse(JSON.stringify(state));
+}
+
 async function withFailover(rawUrl, attempt) {
   const urls = candidates(rawUrl);
   let last;
@@ -235,6 +271,9 @@ module.exports = {
   resolveWs,
   isTransportFailure,
   withFailover,
+  recordEndpoint,
+  endpointState,
+  setStateLogger,
   openClient,
   fundFromRippleFaucet,
 };
