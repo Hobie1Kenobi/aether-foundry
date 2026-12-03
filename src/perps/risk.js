@@ -25,6 +25,11 @@ function validatePolicy(p) {
   if (c.taker_free_margin_buffer !== undefined && !(c.taker_free_margin_buffer >= 0.05 && c.taker_free_margin_buffer <= 0.9)) errs.push("taker_free_margin_buffer must be in [0.05, 0.9]");
   if (c.fee_rate !== undefined && !(c.fee_rate >= 0 && c.fee_rate <= 0.01)) errs.push("fee_rate must be in [0, 0.01]");
   if (c.collateral_haircut !== undefined && !(c.collateral_haircut > 0 && c.collateral_haircut <= 1)) errs.push("collateral_haircut must be in (0, 1]");
+  if (c.mm_stale_price_seconds !== undefined && !(c.mm_stale_price_seconds >= 30)) errs.push("mm_stale_price_seconds must be >= 30");
+  if (c.mm_resume_max_dislocation !== undefined && !(c.mm_resume_max_dislocation > 0 && c.mm_resume_max_dislocation <= 0.05)) errs.push("mm_resume_max_dislocation must be in (0, 0.05]");
+  if (c.mm_pause_dislocation !== undefined && !(c.mm_pause_dislocation >= (c.mm_resume_max_dislocation || 0) && c.mm_pause_dislocation <= 0.1)) errs.push("mm_pause_dislocation must be in [mm_resume_max_dislocation, 0.1]");
+  if (c.mm_widen_multiplier !== undefined && !(c.mm_widen_multiplier >= 1 && c.mm_widen_multiplier <= 10)) errs.push("mm_widen_multiplier must be in [1, 10]");
+  if (c.mm_inventory_cap_equity !== undefined) for (const l of ["2", "5", "10"]) if (!(c.mm_inventory_cap_equity[l] > 0 && c.mm_inventory_cap_equity[l] <= Number(l))) errs.push(`mm_inventory_cap_equity[${l}] must be in (0, ${l}]`);
   if (c.reduce_order_leverage !== 20) errs.push("reduce_order_leverage must be 20 (upstream margin pre-check quirk)");
   for (const cell of p.cells || []) {
     if (![2, 5, 10].includes(cell.leverage)) errs.push(`${cell.id}: leverage must be 2, 5 or 10`);
@@ -159,6 +164,49 @@ function fitTakerOrdersToMargin(orders, { free, buffer, reduceBuffer, minSize, f
   return { orders: out, dropped, free: +f.toFixed(8), budget: +(f * (1 - buf)).toFixed(8), reduce_budget: +(f * (1 - rbuf)).toFixed(8), required: +required.toFixed(8), buffer: buf, reduce_buffer: rbuf };
 }
 
+/** Max |net inventory| notional for an MM cell: equity x policy.caps.mm_inventory_cap_equity[leverage] (null = no cap configured). Pure. */
+function mmInventoryCap(cell, equity, policy) {
+  const m = policy.caps && policy.caps.mm_inventory_cap_equity;
+  const frac = m ? Number(m[String(cell.leverage)]) : NaN;
+  if (!(frac > 0)) return null;
+  return Math.max(0, Number(equity) || 0) * frac;
+}
+
+/**
+ * MM dislocation / volatility gate (pure). Inputs: this tick's mark and index, recent index and mark histories
+ * (oldest first, EXCLUDING this tick), the previous gate (hysteresis) and policy.caps. Output:
+ *   paused  - MM must cancel quotes and not quote (dislocation > pause level; stays paused until back under the
+ *             resume level; or the index moved >= vol level over the lookback while the mark did not follow)
+ *   widen   - spread multiplier (1 = normal; caps.mm_widen_multiplier while 1% < dislocation <= 2% or index moving >= half the vol level)
+ *   mark    - mark to use for the supervisor's own decisions: the index while dislocated (the engine's mark is a
+ *             stale/crossed book mid then), else the engine mark
+ */
+function mmGate({ mark, index, indexHist, markHist, prev, caps }) {
+  const c = caps || {};
+  const resumeMax = c.mm_resume_max_dislocation === undefined ? 0.01 : c.mm_resume_max_dislocation;
+  const pauseAt = c.mm_pause_dislocation === undefined ? 0.02 : c.mm_pause_dislocation;
+  const widenMult = c.mm_widen_multiplier === undefined ? 2 : c.mm_widen_multiplier;
+  const look = c.mm_vol_lookback_ticks === undefined ? 5 : c.mm_vol_lookback_ticks;
+  const volMove = c.mm_vol_index_move === undefined ? 0.03 : c.mm_vol_index_move;
+  const follow = c.mm_vol_mark_follow === undefined ? 0.5 : c.mm_vol_mark_follow;
+  const out = { paused: false, widen: 1, reason: null, dislocation: null, index_move: null, mark_move: null, mark };
+  if (!(index > 0) || !(mark > 0)) return out; // no reference pair: nothing to compare
+  const dis = Math.abs(mark - index) / index;
+  out.dislocation = +dis.toFixed(5);
+  const ih = (indexHist || []).slice(-look); const mh = (markHist || []).slice(-look);
+  let idxMove = 0; let mkMove = 0;
+  if (ih.length >= look && ih[0] > 0) idxMove = (index - ih[0]) / ih[0];
+  if (mh.length >= look && mh[0] > 0) mkMove = (mark - mh[0]) / mh[0];
+  out.index_move = +idxMove.toFixed(5); out.mark_move = +mkMove.toFixed(5);
+  const wasPaused = !!(prev && prev.paused);
+  if (dis > pauseAt || (wasPaused && dis > resumeMax)) { out.paused = true; out.reason = `|mark-index| ${(dis * 100).toFixed(2)}% > ${((wasPaused && dis <= pauseAt ? resumeMax : pauseAt) * 100).toFixed(2)}%`; }
+  const notFollowing = Math.abs(idxMove) >= volMove && Math.abs(mkMove) < follow * Math.abs(idxMove);
+  if (notFollowing) { out.paused = true; out.reason = `${out.reason ? `${out.reason}; ` : ""}index moved ${(idxMove * 100).toFixed(2)}% in ${look} ticks, mark ${(mkMove * 100).toFixed(2)}%`; }
+  if (!out.paused && (dis > resumeMax || Math.abs(idxMove) >= volMove / 2)) out.widen = widenMult;
+  if (dis > resumeMax) out.mark = index; // stale / crossed book mid: use the index for our own decisions
+  return out;
+}
+
 function drawdown(peak, equity) {
   if (!(peak > 0)) return 0;
   return Math.max(0, 1 - equity / peak);
@@ -172,4 +220,4 @@ function ctDay(date) {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Chicago", year: "numeric", month: "2-digit", day: "2-digit" }).format(date || new Date());
 }
 
-module.exports = { loadPolicy, validatePolicy, budgetFor, clampTarget, planTakerOrders, planFlatten, fitQuotesToMargin, fitTakerOrdersToMargin, drawdown, netSize, ctDay };
+module.exports = { loadPolicy, validatePolicy, budgetFor, clampTarget, planTakerOrders, planFlatten, fitQuotesToMargin, fitTakerOrdersToMargin, mmInventoryCap, mmGate, drawdown, netSize, ctDay };

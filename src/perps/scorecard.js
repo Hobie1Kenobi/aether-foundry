@@ -37,7 +37,13 @@ function drawdowns(series) {
   return { rel, abs };
 }
 
-function gapStats(tickTimes, fromMs, toMs, intervalMs) {
+/**
+ * Tick gaps AND coverage over the WHOLE requested window. Coverage = healthy cell ticks x interval / window
+ * length (capped at 1), so leading/trailing gaps and refused/degraded ticks (an outage writes rows with no cell)
+ * count against it. The older number measured only first-tick..last-tick, which reported 98% for a window
+ * that was ~86% outage (Dec 2 7:00 PM - Dec 3 7:31 AM: 51 ticks of ~375). `coverage_span` keeps that old measure.
+ */
+function gapStats(tickTimes, fromMs, toMs, intervalMs, refusedTimes) {
   const ts = [...new Set(tickTimes)].sort((a, b) => a - b);
   const gaps = [];
   for (let i = 1; i < ts.length; i += 1) gaps.push({ at: ts[i - 1], s: (ts[i] - ts[i - 1]) / 1000 });
@@ -47,12 +53,20 @@ function gapStats(tickTimes, fromMs, toMs, intervalMs) {
   const longest = gaps.reduce((m, g) => (!m || g.s > m.s ? g : m), null);
   const missedS = gaps.reduce((a, g) => a + Math.max(0, g.s - (intervalMs / 1000) * 1.5), 0);
   const span = ts.length > 1 ? (ts[ts.length - 1] - ts[0]) / 1000 : 0;
+  const windowS = Math.max(0, (toMs - fromMs) / 1000);
+  const healthyS = Math.min(windowS, ts.length * (intervalMs / 1000));
+  const refused = refusedTimes ? [...new Set(refusedTimes)].length : 0;
+  const lead = ts.length ? Math.max(0, (ts[0] - fromMs) / 1000) : windowS;
+  const trail = ts.length ? Math.max(0, (toMs - ts[ts.length - 1]) / 1000) : 0;
   return {
+    window_h: r4(windowS / 3600), refused_ticks: refused,
+    leading_gap_h: r4(lead / 3600), trailing_gap_h: r4(trail / 3600),
+    coverage_span: span > 0 ? r4(1 - missedS / span) : null,
     ticks: ts.length, interval_s: intervalMs / 1000, median_gap_s: r4(median),
     gaps_over_6min: big.length,
     longest_gap: longest ? { seconds: r4(longest.s), from_ct: ct(longest.at), to_ct: ct(longest.at + longest.s * 1000) } : null,
-    time_without_ticks_h: r4(missedS / 3600), span_h: r4(span / 3600),
-    coverage: span > 0 ? r4(1 - missedS / span) : null,
+    time_without_ticks_h: r4((windowS - healthyS) / 3600), span_h: r4(span / 3600),
+    coverage: windowS > 0 ? r4(healthyS / windowS) : null,
     expected_ticks: Math.floor((toMs - fromMs) / intervalMs),
   };
 }
@@ -89,6 +103,7 @@ function buildScorecard(policy, journalRows, engineEvents, fromMs, toMs, opts) {
   const cells = {};
   for (const cell of policy.cells) cells[cell.id] = { cell: cell.id, strategy: cell.strategy, leverage: cell.leverage, address: null, rows: [], orders: 0, rejected: 0, journal_fills: 0, unfunded_rows: 0 };
   const tickTimes = [];
+  const refusedTimes = [];
   const injections = [];
   const haircut = Number((policy.caps && policy.caps.collateral_haircut) || 0.9);
   for (const row of journalRows) {
@@ -96,6 +111,7 @@ function buildScorecard(policy, journalRows, engineEvents, fromMs, toMs, opts) {
     if (!(t >= fromMs && t <= toMs)) continue;
     if (row.event === "capital_injection") { if (cells[row.cell]) injections.push(row); continue; }
     if (row.cell) tickTimes.push(t);
+    else if (/^(refused|degraded)/.test(String(row.decision || ""))) refusedTimes.push(t);
     const c = row.cell && cells[row.cell];
     if (!c || !row.account) continue;
     c.address = row.address || c.address;
@@ -172,7 +188,7 @@ function buildScorecard(policy, journalRows, engineEvents, fromMs, toMs, opts) {
     cells: out,
     ranking: { by_profit_after_fees: byProfit.map((c) => c.cell), by_worst_drawdown: byDd.map((c) => c.cell) },
     strategies: Object.values(strategies).sort((a, b) => b.profit_after_fees - a.profit_after_fees),
-    gaps: gapStats(tickTimes, fromMs, toMs, interval),
+    gaps: gapStats(tickTimes, fromMs, toMs, interval, refusedTimes),
     capital_injections: injections.map((r) => ({ ts: r.ts, cell: r.cell, xrp: r.xrp, tx: r.tx_hash, note: r.note || "capital injection, not profit" })),
     proposed_reallocation: proposeReallocation(out, Object.assign({ depositCap: policy.caps && policy.caps.max_deposit_xrp_per_cell }, options.realloc || {})),
   };
@@ -192,13 +208,13 @@ function toMarkdown(card) {
     L.push(`| ${c.rank_profit} | ${c.cell} | ${n(c.equity_start)} | ${n(c.equity_end)} | ${f(c.profit_after_fees)}${c.net_deposits ? ` (excl. ${f(c.net_deposits)} XRP deposited)` : ""} | ${f(c.realized)} | ${f(c.unrealized_end)} | ${n(c.fees)} | ${f(c.funding_received, 3)} | ${c.fills} | ${c.rejected_orders} | ${(c.max_drawdown * 100).toFixed(1)}% (${n(c.max_drawdown_xrp)}) | ${c.rank_worst_drawdown} |`);
   }
   for (const c of card.cells.filter((x) => !x.samples)) L.push(`| — | ${c.cell} | no funded rows in window | | | | | | | | | | |`);
-  L.push("", "Profit after fees = equity change minus the equity value of collateral deposits (deposit XRP x mark x haircut ${haircutNote}); capital injections are never profit. Equity is already net of fees and funding; drawdown uses deposit-adjusted equity. Fills come from the stand-in engine's fill events (maker and taker).", "",
+  L.push("", "Profit after fees = equity change minus the equity value of collateral deposits (deposit XRP x mark x haircut " + haircutNote + "); capital injections are never profit. Equity is already net of fees and funding; drawdown uses deposit-adjusted equity. Fills come from the stand-in engine's fill events (maker and taker).", "",
     "## Strategy totals (sum of 2x/5x/10x)", "", "| strategy | profit after fees | realized | fees | funding rcvd | fills | rejected |", "|---|---|---|---|---|---|---|");
   for (const s of card.strategies) L.push(`| ${s.strategy} | ${f(s.profit_after_fees)} | ${f(s.realized)} | ${n(s.fees)} | ${f(s.funding_received, 3)} | ${s.fills} | ${s.rejected_orders} |`);
   const g = card.gaps;
   L.push("", "## Tick gaps", "", `- Ticks: ${g.ticks} (≈${g.expected_ticks} expected at ${g.interval_s}s); median gap ${g.median_gap_s}s`,
     `- Gaps over 6 min: ${g.gaps_over_6min}; longest ${g.longest_gap ? `${Math.round(g.longest_gap.seconds / 60 * 10) / 10} min (${g.longest_gap.from_ct} to ${g.longest_gap.to_ct} CT)` : "—"}`,
-    `- Time without ticks: ${g.time_without_ticks_h} h of ${g.span_h} h (tick coverage ${g.coverage === null ? "—" : `${(g.coverage * 100).toFixed(1)}%`})`);
+    `- Time without ticks: ${g.time_without_ticks_h} h of the ${g.window_h} h window (tick coverage ${g.coverage === null ? "—" : `${(g.coverage * 100).toFixed(1)}%`}; first tick ${g.leading_gap_h} h after window start, last tick ${g.trailing_gap_h} h before its end; ${g.refused_ticks} refused/degraded ticks; in-span coverage ${g.coverage_span === null ? "—" : `${(g.coverage_span * 100).toFixed(1)}%`})`);
   if (card.capital_injections && card.capital_injections.length) {
     L.push("", "## Capital injections (faucet test XRP; not profit, not revenue)", "");
     for (const j of card.capital_injections) L.push(`- ${j.ts.slice(0, 16)}Z ${j.cell}: +${j.xrp} test XRP collateral (${String(j.tx || "").slice(0, 10)}…)`);

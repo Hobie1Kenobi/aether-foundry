@@ -24,7 +24,17 @@
     "mm_reduce_margin_buffer": 0.02,
     "taker_free_margin_buffer": 0.2,
     "fee_rate": 0.0005,
-    "collateral_haircut": 0.9
+    "collateral_haircut": 0.9,
+    "mm_stale_price_seconds": 300,
+    "mm_resume_max_dislocation": 0.01,
+    "mm_pause_dislocation": 0.02,
+    "mm_widen_multiplier": 2,
+    "mm_vol_lookback_ticks": 5,
+    "mm_vol_index_move": 0.03,
+    "mm_vol_mark_follow": 0.5,
+    "mm_inventory_cap_equity": {"2": 1.0, "5": 0.75, "10": 0.5},
+    "mm_inventory_hard_excess": 0.25,
+    "mm_flatten_on_daily_cap": true
   },
   "strategies": ["trend", "meanrev", "carry", "mm"],
   "leverages": [2, 5, 10],
@@ -46,7 +56,20 @@
     "trend": { "fast": 5, "slow": 20, "deadband": 0.0005 },
     "meanrev": { "window": 20, "entry_z": 1.5, "exit_z": 0.3 },
     "carry": { "premium_threshold": 0.0002 },
-    "mm": { "half_spread": { "2": 0.004, "5": 0.003, "10": 0.002 }, "levels": 2, "requote_move": 0.001, "inventory_skew": 0.5 }
+    "mm": { "half_spread": { "2": 0.004, "5": 0.003, "10": 0.002 }, "levels": 2, "requote_move": 0.001, "inventory_skew": 1.0 }
+  },
+  "_mm_guard_comments": {
+    "mm_stale_price_seconds": "engine price_timestamp older than this (s) = stale feed: cancel all MM quotes, MM/other cells skip the tick (journal decision 'degraded: stale price'). Ignored if the timestamp is missing/implausible.",
+    "mm_resume_max_dislocation": "MM may only (re)start quoting when |mark-index|/index <= this (1%). Also the level above which spreads are widened.",
+    "mm_pause_dislocation": "MM pauses (cancels quotes) when |mark-index|/index > this (2%); it stays paused until back under mm_resume_max_dislocation (hysteresis). While dislocated the supervisor uses index as mark for its own decisions.",
+    "mm_widen_multiplier": "half-spread multiplier while 1% < dislocation <= 2%, or while the index is moving fast (below).",
+    "mm_vol_lookback_ticks": "ticks (x interval_ms) over which index/mark moves are compared (5 = 10 min).",
+    "mm_vol_index_move": "index move over the lookback at/above this (3%) while the mark has not followed (see mm_vol_mark_follow) pauses MM; half of it (1.5%) widens spreads.",
+    "mm_vol_mark_follow": "mark counts as 'following' when its move over the lookback is >= this fraction (0.5) of the index move.",
+    "mm_inventory_cap_equity": "max |net inventory| notional as a multiple of cell equity, by leverage (tighter for 10x). Quote sizes are limited so net cannot exceed it; the opening side stops at the cap.",
+    "mm_inventory_hard_excess": "if |net| exceeds the cap by more than this fraction (0.25), send an IOC reduce back to the cap and requote next tick.",
+    "mm_flatten_on_daily_cap": "when the daily order cap is reached, cancel quotes AND flatten the MM cell's net position (reduce orders bypass the cap), instead of leaving it exposed all day.",
+    "inventory_skew (strategy_params.mm)": "raised 0.5 -> 1.0: at full inventory the reducing quote is shaded by one full half-spread."
   },
   "bandit": { "min_weight": 0.2, "max_weight": 1.0, "prior_alpha": 1, "prior_beta": 1 }
 }

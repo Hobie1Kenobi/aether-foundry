@@ -118,7 +118,8 @@ async function cellTick(ctx, cell, market, killed) {
   const day = risk.ctDay(now);
   if (st.day !== day) { st.day = day; st.orders_today = 0; }
   const row = { ts: now.toISOString(), cell: cell.id, strategy: cell.strategy, leverage: cell.leverage, address: client.address, label: LABEL, sandbox: true,
-    market: { mark: market.mark, index: market.index, bid: market.bestBid, ask: market.bestAsk } };
+    market: { mark: market.mark_raw !== undefined ? market.mark_raw : market.mark, index: market.index, bid: market.bestBid, ask: market.bestAsk } };
+  if (market.mark_raw !== undefined && market.mark !== market.mark_raw) row.market.mark_used = market.mark; // dislocated: supervisor decides on the index
   const bal = await client.balance();
   const acct = accountFrom(bal.body);
   row.account = { equity: acct.equity, net: acct.netSize, xrp: acct.xrp, used: acct.used, upnl: acct.upnl, realized: acct.realized, fees: acct.fees, funding_paid: acct.funding_paid, positions: acct.positions.length };
@@ -143,14 +144,23 @@ async function cellTick(ctx, cell, market, killed) {
   }
   const cap = policy.caps.daily_order_cap_per_cell;
   if (st.orders_today >= cap) {
-    if (cell.strategy === "mm") { await client.cancelAll(); st.quote_ref = null; }
+    if (cell.strategy === "mm") {
+      await client.cancelAll(); st.quote_ref = null;
+      // Cancelling quotes alone left MM_10X long +65 XRP through the Dec 2-3 outage: flatten too. Reduce orders bypass the cap.
+      if (policy.caps.mm_flatten_on_daily_cap !== false) {
+        const flat = risk.planFlatten({ net: acct.netSize, mark: market.mark, book, policy });
+        for (const o of flat) await submit(client, st, Number.MAX_SAFE_INTEGER, o, row.orders);
+        if (flat.length) { row.decision = "daily order cap reached: flattened"; row.flatten = { net_before: +acct.netSize.toFixed(6) }; return row; }
+      }
+    }
     row.decision = "daily order cap reached"; return row;
   }
   const weight = (state.allocation && state.allocation.weights && state.allocation.weights[cell.id]) || 1;
   const budget = risk.budgetFor(cell, acct, policy, weight);
   row.budget = { notional: +budget.notional.toFixed(4), hard_cap: +budget.hardCap.toFixed(4), weight };
   const strat = STRATEGIES[cell.strategy];
-  const d = strat.decide({ cell, params: policy.strategy_params[cell.strategy], market: Object.assign({ history: state.history }, market), budget, account: acct });
+  const limits = cell.strategy === "mm" ? { inventory_cap: risk.mmInventoryCap(cell, acct.equity, policy), spread_mult: (ctx.mmGate && ctx.mmGate.widen) || 1 } : undefined;
+  const d = strat.decide({ cell, params: policy.strategy_params[cell.strategy], market: Object.assign({ history: state.history }, market), budget, account: acct, limits });
   row.reason = d.reason;
   if (d.kind === "target") {
     const target = risk.clampTarget(d.target, market.mark, budget.hardCap);
@@ -169,12 +179,33 @@ async function cellTick(ctx, cell, market, killed) {
     return row;
   }
   // market maker
+  const gate = ctx.mmGate || {};
+  row.mm_guard = { dislocation: gate.dislocation === undefined ? null : gate.dislocation, index_move: gate.index_move === undefined ? null : gate.index_move, mark_move: gate.mark_move === undefined ? null : gate.mark_move, widen: gate.widen || 1 };
+  if (ctx.resumedFrom) row.resumed_after_outage = ctx.resumedFrom;
+  if (gate.paused) {
+    // dislocated mark/index, or index running away from the mark: no quotes until |mark-index| is back under the resume level
+    await client.cancelAll(); st.quote_ref = null; st.quote_net = null;
+    row.decision = `mm paused: ${gate.reason}`; return row;
+  }
   const ref = market.index > 0 ? market.index : market.mark;
+  const invCap = risk.mmInventoryCap(cell, acct.equity, policy);
+  if (invCap !== null && ref > 0 && Math.abs(acct.netSize) * ref > invCap * (1 + (policy.caps.mm_inventory_hard_excess === undefined ? 0.25 : policy.caps.mm_inventory_hard_excess))) {
+    // well over the inventory cap (e.g. carried through an outage): IOC reduce back to the cap, requote next tick
+    const target = Math.sign(acct.netSize) * (invCap / ref);
+    const plan = risk.planTakerOrders({ net: acct.netSize, target, mark: market.mark, book, cell, policy });
+    const fit = risk.fitTakerOrdersToMargin(plan.orders, { free: acct.available, buffer: policy.caps.taker_free_margin_buffer, reduceBuffer: policy.caps.mm_reduce_margin_buffer, minSize: policy.caps.min_order_size_xrp, feeRate: policy.caps.fee_rate });
+    await client.cancelAll(); st.quote_ref = null; st.quote_net = null;
+    for (const o of fit.orders) await submit(client, st, cap, o, row.orders);
+    row.inventory_cap = { cap_notional: +invCap.toFixed(4), net_before: +acct.netSize.toFixed(4), target: +target.toFixed(4) };
+    row.decision = fit.orders.length ? "inventory cap: reduced" : `inventory cap: over cap, no liquidity to reduce (${plan.note})`;
+    return row;
+  }
   const moved = st.quote_ref ? Math.abs(ref - st.quote_ref) / st.quote_ref : Infinity;
   const invChanged = st.quote_net === null || Math.abs(acct.netSize - st.quote_net) >= policy.caps.min_order_size_xrp;
   const resting = await client.openOrders();
   const nResting = Array.isArray(resting.body && resting.body.orders) ? resting.body.orders.length : null;
-  if (moved < (d.requote_move || 0.001) && !invChanged && nResting) { row.decision = "quotes fresh"; row.resting = nResting; return row; }
+  const widenChanged = (st.quote_widen || 1) !== ((ctx.mmGate && ctx.mmGate.widen) || 1);
+  if (moved < (d.requote_move || 0.001) && !invChanged && !widenChanged && nResting) { row.decision = "quotes fresh"; row.resting = nResting; return row; }
   await client.cancelAll();
   // Size quotes to FREE margin (balance read above nets open positions only; our resting quotes were
   // just cancelled), so the orchestrator's reserve-at-placement check does not reject them.
@@ -185,7 +216,7 @@ async function cellTick(ctx, cell, market, killed) {
   for (const q of fit.quotes) {
     await submit(client, st, cap, { side: q.side, size: +q.size.toFixed(4), price: q.price, leverage: q.reduces ? policy.caps.reduce_order_leverage : cell.leverage, tif: "gtc", leg: q.reduces ? "quote-reduce" : "quote" }, row.orders);
   }
-  st.quote_ref = fit.quotes.length ? ref : null; st.quote_net = acct.netSize;
+  st.quote_ref = fit.quotes.length ? ref : null; st.quote_net = acct.netSize; st.quote_widen = (ctx.mmGate && ctx.mmGate.widen) || 1;
   row.decision = fit.quotes.length ? "requoted" : "no quotes: free margin below minimum quote";
   return row;
 }
@@ -207,6 +238,17 @@ function gapMeta(ctx) {
   return { gap_seconds: gap === null ? null : +gap.toFixed(3), mono_gap_seconds: monoGap === null ? null : +monoGap.toFixed(3), missed_ticks: missed, late };
 }
 
+/** Cancel every resting MM quote (all MM cells). Never throws; returns { cells, errors }. Quotes are what a stale book mid is made of, so cancelling them also lets the orchestrator fall back to the index as mark. */
+async function cancelMmQuotes(ctx) {
+  let cells = 0; let errors = 0;
+  for (const cell of ctx.policy.cells) {
+    if (cell.strategy !== "mm" || !ctx.clients[cell.id]) continue;
+    try { await ctx.clients[cell.id].cancelAll(); cells += 1; } catch (_) { errors += 1; }
+    const st = ctx.state.cells[cell.id]; if (st) { st.quote_ref = null; st.quote_net = null; }
+  }
+  return { cells, errors };
+}
+
 async function tick(ctx) {
   const { policy } = ctx;
   ctx.now = ctx.clock ? ctx.clock() : new Date();
@@ -219,6 +261,10 @@ async function tick(ctx) {
   try { netId = await xrplNetworkId(policy.xrpl_rpc, ctx.fetch); } catch (e) { netId = null; }
   if (netId !== policy.network_id_required) {
     const row = stamp({ ts: ctx.now.toISOString(), decision: "refused: network", network_id: netId, label: LABEL, sandbox: true });
+    // outage: pull every resting MM quote now, so a stale book mid cannot keep setting the mark while we are blind
+    row.mm_quotes_cancelled = await cancelMmQuotes(ctx);
+    const o = ctx.state.outage || (ctx.state.outage = { since: ctx.now.toISOString(), ticks: 0, reason: "refused: network" });
+    o.ticks += 1; row.outage_since = o.since;
     saveJson(ctx.stateFile, ctx.state);
     appendJournal(policy.journal, row);
     return [row];
@@ -226,11 +272,37 @@ async function tick(ctx) {
   let market;
   try { market = await marketSnapshot(ctx); } catch (e) {
     const row = stamp({ ts: ctx.now.toISOString(), decision: "degraded: market data", error: String(e.message || e).slice(0, 200), label: LABEL, sandbox: true });
+    row.mm_quotes_cancelled = await cancelMmQuotes(ctx);
+    const o = ctx.state.outage || (ctx.state.outage = { since: ctx.now.toISOString(), ticks: 0, reason: "degraded: market data" });
+    o.ticks += 1; row.outage_since = o.since;
     saveJson(ctx.stateFile, ctx.state);
     appendJournal(policy.journal, row);
     return [row];
   }
   const state = ctx.state;
+  // stale engine price timestamp (ignored when absent / implausible): treat like an outage
+  const staleSecs = policy.caps.mm_stale_price_seconds;
+  const priceTs = Number(market.price_ts);
+  if (staleSecs > 0 && priceTs > 1e9 && (ctx.now.getTime() / 1000 - priceTs) > staleSecs) {
+    const row = stamp({ ts: ctx.now.toISOString(), decision: "degraded: stale price", price_ts: priceTs, price_age_s: +(ctx.now.getTime() / 1000 - priceTs).toFixed(1), label: LABEL, sandbox: true });
+    row.mm_quotes_cancelled = await cancelMmQuotes(ctx);
+    const o = state.outage || (state.outage = { since: ctx.now.toISOString(), ticks: 0, reason: "degraded: stale price" });
+    o.ticks += 1; row.outage_since = o.since;
+    saveJson(ctx.stateFile, state);
+    appendJournal(policy.journal, row);
+    return [row];
+  }
+  ctx.resumedFrom = null;
+  if (state.outage) { ctx.resumedFrom = Object.assign({}, state.outage, { resumed_at: ctx.now.toISOString() }); delete state.outage; }
+  // MM dislocation / volatility gate (uses history EXCLUDING this tick)
+  state.mark_history = state.mark_history || [];
+  const rawMark = market.mark;
+  const gate = risk.mmGate({ mark: rawMark, index: market.index, indexHist: state.history, markHist: state.mark_history, prev: state.mm_gate, caps: policy.caps });
+  ctx.mmGate = gate;
+  state.mm_gate = { paused: gate.paused, reason: gate.reason, dislocation: gate.dislocation, at: ctx.now.toISOString() };
+  if (rawMark > 0) { state.mark_history.push(rawMark); if (state.mark_history.length > HISTORY_MAX) state.mark_history.splice(0, state.mark_history.length - HISTORY_MAX); }
+  const applyGateMark = () => { market.mark_raw = market.mark; if (gate.mark !== undefined && gate.mark !== market.mark_raw && gate.mark > 0) market.mark = gate.mark; };
+  applyGateMark();
   if (market.index > 0) { state.history.push(market.index); if (state.history.length > HISTORY_MAX) state.history.splice(0, state.history.length - HISTORY_MAX); }
   const rows = [];
   for (const cell of policy.cells) {
@@ -243,7 +315,7 @@ async function tick(ctx) {
     appendJournal(policy.journal, row);
     rows.push(row);
     // the book changed if this cell traded; refresh best prices for the next cell
-    if (row.orders && row.orders.length) { try { Object.assign(market, await marketSnapshot(ctx)); } catch (_) { /* keep */ } }
+    if (row.orders && row.orders.length) { try { Object.assign(market, await marketSnapshot(ctx)); applyGateMark(); } catch (_) { /* keep */ } }
   }
   saveJson(ctx.stateFile, state);
   if (ctx.scoring !== false) maybeScore(ctx);
@@ -360,4 +432,4 @@ if (require.main === module) {
   main(process.argv.slice(2), { env: process.env }).then((code) => { if (code) process.exit(code); }).catch((e) => { process.stderr.write(`${String(e.message || e)}\n`); process.exit(1); });
 }
 
-module.exports = { tick, cellTick, main, buildContext, readCellSeeds, accountFrom, health, planNextDeadline, gapMeta, LABEL };
+module.exports = { cancelMmQuotes, tick, cellTick, main, buildContext, readCellSeeds, accountFrom, health, planNextDeadline, gapMeta, LABEL };
