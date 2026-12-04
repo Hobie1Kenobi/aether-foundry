@@ -152,7 +152,7 @@ function clampParams(p, bounds) {
 }
 function armGrid() {
   const arms = [];
-  for (const hs of [6, 8, 10, 12, 15, 20, 25, 30]) for (const skew of [0.25, 0.5, 1]) for (const size of [25, 50, 100]) for (const ref of ["micro", "cex"]) arms.push({ half_spread_bps: hs, skew, size_xrp: size, ref, requote_bps: 8, max_inv_xrp: 250, ttl_ledgers: 20, stop_on_cex_move_bps: 0 });
+  for (const hs of [6, 8, 10, 12, 15, 20, 25, 30]) for (const skew of [0.25, 0.5, 1]) for (const size of [25, 50, 100]) for (const ref of ["micro", "cex", "amm"]) arms.push({ half_spread_bps: hs, skew, size_xrp: size, ref, requote_bps: 8, max_inv_xrp: 250, ttl_ledgers: 20, stop_on_cex_move_bps: 0 });
   return arms;
 }
 const armKey = (a) => `hs${a.half_spread_bps}_sk${a.skew}_sz${a.size_xrp}_${a.ref}_rq${a.requote_bps}_cx${a.stop_on_cex_move_bps || 0}`;

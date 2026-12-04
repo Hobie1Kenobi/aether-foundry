@@ -36,8 +36,9 @@ function top(led, pairId) {
 }
 function ammPrice(led, pairId) { const a = led.amm && led.amm[pairId]; return a && a[0] > 0 ? a[1] / a[0] : null; }
 function cexMid(led) {
-  const v = led.cex && (led.cex.cb || led.cex.kr);
-  if (!v || !(v[0] > 0) || v[2] > 15000) return null;
+  const c = led.cex || {};
+  const v = [c.cbw, c.cb, c.kr].find((x) => x && x[0] > 0 && x[2] <= 15000);
+  if (!v) return null;
   return (v[0] + v[1]) / 2;
 }
 

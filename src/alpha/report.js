@@ -40,11 +40,11 @@ function run(opts) {
   // backtests on the full window
   const mmBase = { half_spread_bps: 15, skew: 0.5, size_xrp: 50, ref: "micro", requote_bps: 8, max_inv_xrp: 250, ttl_ledgers: 20 };
   const mmRuns = [];
-  for (const hs of [6, 8, 10, 12, 15, 20, 30]) for (const ref of ["micro", "cex"]) mmRuns.push(strip(bt.passiveMM(led, Object.assign({}, mmBase, { half_spread_bps: hs, ref }))));
+  for (const hs of [6, 8, 10, 12, 15, 20, 30]) for (const ref of ["micro", "cex", "amm"]) mmRuns.push(strip(bt.passiveMM(led, Object.assign({}, mmBase, { half_spread_bps: hs, ref }))));
   const bestMM = mmRuns.filter(Boolean).sort((a, b) => b.edge_vs_hold_xrp - a.edge_vs_hold_xrp)[0];
   const mmCap = bestMM ? bt.capacityCurve(led, bt.passiveMM, bestMM.params, "size_xrp", [10, 25, 50, 100, 250, 500]) : null;
   const sniperRuns = [];
-  for (const mv of [10, 15, 25]) for (const hold of [3, 10]) sniperRuns.push(strip(bt.cexLeadTaker(led, { move_bps: mv, edge_bps: 5, hold_ledgers: hold, max_size_xrp: 100 })));
+  for (const mv of [8, 12, 20]) for (const hold of [2, 5, 15]) for (const delay of [1, 2]) sniperRuns.push(strip(bt.cexLeadTaker(led, { move_bps: mv, edge_bps: 3, hold_ledgers: hold, max_size_xrp: 100, exec_delay_ledgers: delay })));
   const bestSn = sniperRuns.filter(Boolean).sort((a, b) => b.edge_vs_hold_xrp - a.edge_vs_hold_xrp)[0];
   const snCap = bestSn ? bt.capacityCurve(led, bt.cexLeadTaker, bestSn.params, "max_size_xrp", [25, 50, 100, 250, 500, 1000]) : null;
   const arbAmm = bt.arbFromOpps(det.opps, "amm_clob", led);

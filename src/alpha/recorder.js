@@ -20,6 +20,7 @@ const C = require("./config");
 const { ReadOnlyWs } = require("./ws-readonly");
 const { L3Book, parseOfferEvents, parseAmmBalances, sig } = require("./book");
 const { RotatingJsonl } = require("./store");
+const WebSocket = require("ws");
 
 const LEVELS = Number(process.env.ALPHA_LEVELS || 30);
 const RESYNC_EVERY_LEDGER = 3; // one pair re-snapshotted every 3 ledgers (rotating; public servers rate-limit)
@@ -190,6 +191,9 @@ class Recorder {
 
   onLedger(m) {
     this.lastLedgerAt = Date.now();
+    // CEX reference as of the moment this ledger close reached us (not the later flush).
+    const at = Date.now(); m.__cex = {};
+    for (const [k, v] of Object.entries(this.cex)) m.__cex[k] = [v.bid, v.ask, at - v.at];
     setTimeout(() => { try { this.flushLedger(m); } catch (e) { this.stats.errors += 1; this.log(`flush err ${e.message}`); } }, FLUSH_DELAY_MS);
   }
 
@@ -208,8 +212,7 @@ class Recorder {
     }
     const amm = {};
     for (const [id, st] of Object.entries(this.amm)) if (st) amm[id] = [sig(st.b, 10), sig(st.q, 10), st.fee];
-    const cex = {};
-    for (const [k, v] of Object.entries(this.cex)) cex[k] = [v.bid, v.ask, now - v.at];
+    const cex = m.__cex || {};
     this.out.write({ t: "led", L, ct: m.ledger_time, rx: now, n: m.txn_count, fb: m.fee_base, bk, amm, cex });
     this.stats.ledgers += 1; this.lastLedger = L; this.ledgerCount += 1;
     if (this.seen.size > 20000) { for (const [h, l] of this.seen) if (l < L - 50) this.seen.delete(h); }
@@ -238,7 +241,21 @@ class Recorder {
     try { const j = await get("https://api.kraken.com/0/public/Ticker?pair=XRPUSD"); const x = j.result && j.result.XXRPZUSD; if (x) this.cex.kr = { bid: Number(x.b[0]), ask: Number(x.a[0]), at: Date.now() }; } catch (_) { /* reference only */ }
   }
 
+  /** Coinbase public XRP-USD ticker over WebSocket (reference only; no account, no orders). */
+  startCexWs() {
+    let ws;
+    const open = () => {
+      try { ws = new WebSocket("wss://ws-feed.exchange.coinbase.com", { handshakeTimeout: 10000 }); } catch (_) { return setTimeout(open, 15000); }
+      ws.on("open", () => ws.send(JSON.stringify({ type: "subscribe", product_ids: ["XRP-USD"], channels: ["ticker"] })));
+      ws.on("message", (buf) => { let j; try { j = JSON.parse(buf); } catch (_) { return; } if (j.type === "ticker" && j.best_bid) this.cex.cbw = { bid: Number(j.best_bid), ask: Number(j.best_ask), at: Date.now() }; });
+      ws.on("close", () => setTimeout(open, 5000));
+      ws.on("error", () => { try { ws.terminate(); } catch (_) { /* ignore */ } });
+    };
+    open();
+  }
+
   async run() {
+    this.startCexWs();
     let stopped = false;
     process.on("SIGTERM", () => { stopped = true; this.out.close(); process.exit(0); });
     process.on("SIGINT", () => { stopped = true; this.out.close(); process.exit(0); });

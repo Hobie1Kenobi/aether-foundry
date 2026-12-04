@@ -150,7 +150,7 @@ function detectAll(data, cfg) {
       const n = cur[pid];
       const s = arbStats[pid];
       s.ledgers_with_gap += 1; s.total_net_xrp += o.net_xrp; s.max_net_xrp = Math.max(s.max_net_xrp, o.net_xrp); s.sizes.push(o.size_base);
-      const persisted = !!(n && n.dir === o.dir);
+      const persisted = !!(n && n.dir === o.dir && l.L === o.L + 1);
       const capt = persisted ? Math.min(o.net_xrp, n.net_xrp) : 0;
       if (persisted) { s.capturable += 1; s.capturable_net_xrp += capt; } else s.vanished_next_ledger += 1;
       opps.push({ kind: "amm_clob", L: o.L, ts: new Date(o.rx).toISOString(), pair: pid, dir: o.dir, size_base: +o.size_base.toPrecision(6), notional_xrp: +o.notional_xrp.toPrecision(6),
@@ -161,6 +161,37 @@ function detectAll(data, cfg) {
   }
   for (const s of Object.values(arbStats)) { s.median_size_base = s.sizes.length ? s.sizes.sort((a, b) => a - b)[Math.floor(s.sizes.length / 2)] : null; delete s.sizes; }
   sum.amm_clob = arbStats;
+
+  // How close do CLOB and AMM prices get? gap_bps > 0 would be an arb before size/fees.
+  const near = {};
+  for (const p of cfg.pairs) {
+    const g = [];
+    for (const l of ledgers) {
+      const a = l.amm && l.amm[p.id]; const t = top(l, p.id);
+      if (!a || !(a[0] > 0) || !t || !t.mid) continue;
+      const f = a[2] / 100000; const px = a[1] / a[0];
+      g.push(Math.max((t.bid - px / (1 - f)) / t.mid, (px * (1 - f) - t.ask) / t.mid) * 1e4);
+    }
+    g.sort((x, y) => x - y);
+    near[p.id] = g.length ? { samples: g.length, median_gap_bps: +g[Math.floor(g.length / 2)].toFixed(2), best_gap_bps: +g[g.length - 1].toFixed(2), ledgers_within_5bps: g.filter((x) => x > -5).length } : null;
+  }
+  sum.amm_clob_closeness = near;
+
+  // Real taker flow (upper bound on what a passive quote could ever earn).
+  const flow = {};
+  const hrs = ledgers.length > 1 ? (ledgers[ledgers.length - 1].rx - ledgers[0].rx) / 3.6e6 : 0;
+  for (const p of cfg.pairs) {
+    let clobBuy = 0; let clobSell = 0; let ammVol = 0; let prev = null; let takers = new Set();
+    for (const l of ledgers) {
+      for (const t of l.txs) for (const e of t.ev || []) if (e[0] === p.id && (e[2] === "part" || e[2] === "fill")) { if (e[1] === "a") clobBuy += e[7]; else clobSell += e[7]; takers.add(t.a); }
+      const a = l.amm && l.amm[p.id];
+      if (a && prev && l.L === prev.L + 1) ammVol += Math.abs(a[0] - prev.a[0]);
+      prev = a ? { L: l.L, a } : null;
+    }
+    flow[p.id] = { hours: +hrs.toFixed(2), clob_taker_buys_base: +clobBuy.toFixed(2), clob_taker_sells_base: +clobSell.toFixed(2), amm_volume_base: +ammVol.toFixed(2),
+      per_hour_base: hrs ? +((clobBuy + clobSell + ammVol) / hrs).toFixed(1) : null, distinct_taker_accounts: takers.size };
+  }
+  sum.taker_flow = flow;
 
   // Competitor fingerprint: one tx that moves both the AMM and CLOB offers of the same pair.
   const arbTx = {}; let arbTxN = 0;
@@ -183,7 +214,7 @@ function detectAll(data, cfg) {
       if (r.best && r.best.net_xrp > 0) cur[r.loop] = Object.assign(r.best, { L: l.L, rx: l.rx });
     }
     for (const [k, o] of Object.entries(prevTri)) {
-      const s = triStats[k]; const n = cur[k]; const persisted = !!n; const capt = persisted ? Math.min(o.net_xrp, n.net_xrp) : 0;
+      const s = triStats[k]; const n = cur[k]; const persisted = !!n && l.L === o.L + 1; const capt = persisted ? Math.min(o.net_xrp, n.net_xrp) : 0;
       s.ledgers_positive += 1; s.net_xrp_total += o.net_xrp; if (persisted) { s.capturable += 1; s.capturable_net_xrp += capt; }
       opps.push({ kind: "loop", L: o.L, ts: new Date(o.rx).toISOString(), loop: k, size_xrp: o.size_xrp, end_over_start: +o.end_over_start.toFixed(6), gross_xrp: +o.gross_xrp.toPrecision(6),
         fees: { network_xrp: NET_FEE_XRP, transfer_rates: ctx.tr, amm_fees: "inside path" }, net_xrp: +o.net_xrp.toPrecision(6), fillable_next_ledger: persisted, capturable_net_xrp: +capt.toPrecision(6) });
@@ -290,7 +321,8 @@ function detectAll(data, cfg) {
     const size = lv.reduce((s, x) => s + x[1], 0);
     const edgeQuote = lv.reduce((s, [px, sz]) => s + Math.abs(fair - px) * sz, 0);
     const nb = ledgers[i + 1].bk[P];
-    const still = mv > 0 ? nb.a.filter(([px]) => px < fair * (1 - 0.0005)) : nb.b.filter(([px]) => px > fair * (1 + 0.0005));
+    const nextOk = ledgers[i + 1].L === ledgers[i].L + 1;
+    const still = !nextOk ? [] : mv > 0 ? nb.a.filter(([px]) => px < fair * (1 - 0.0005)) : nb.b.filter(([px]) => px > fair * (1 + 0.0005));
     stale.push({ kind: "stale_vs_cex", L: ledgers[i].L, ts: new Date(ledgers[i].rx).toISOString(), cex_move_pct: +(mv * 100).toFixed(3), side_to_take: mv > 0 ? "asks" : "bids", size_base: +size.toFixed(2),
       edge_vs_cex_xrp: +(edgeQuote / fair).toFixed(4), fees: { network_xrp: NET_FEE_XRP, note: "exit/hedge cost not included; see backtest" }, fillable_next_ledger: still.length > 0 });
   }

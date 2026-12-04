@@ -87,6 +87,7 @@ function passiveMM(ledgers, params) {
   let quotes = []; let lastRef = null; let lastQuoteL = 0; let prevAmm = null; const cm = [];
   for (let i = 0; i < ledgers.length; i += 1) {
     const l = ledgers[i]; const t = top(l, P);
+    if (i > 0 && l.L !== ledgers[i - 1].L + 1) { quotes = []; prevAmm = null; lastRef = null; } // recording gap: we can't see fills, so cancel everything
     // 1) fills from this ledger's real taker flow
     for (const q of quotes) {
       if (l.L <= q.L || q.rem <= 0) continue;
@@ -141,7 +142,7 @@ function passiveMM(ledgers, params) {
  * taking the other side through the real book + AMM. No CEX account / hedge assumed.
  */
 function cexLeadTaker(ledgers, params) {
-  const p = Object.assign({ move_bps: 15, edge_bps: 5, hold_ledgers: 5, max_size_xrp: 100, notional_xrp: 1000 }, params || {});
+  const p = Object.assign({ move_bps: 15, edge_bps: 5, hold_ledgers: 5, max_size_xrp: 100, notional_xrp: 1000, exec_delay_ledgers: 1 }, params || {});
   const first = ledgers.find((l) => top(l, P) && top(l, P).mid);
   if (!first) return null;
   const w = newBook(top(first, P).mid, p.notional_xrp); const st = { basis: [] };
@@ -158,11 +159,12 @@ function cexLeadTaker(ledgers, params) {
       w.txs += 1; w.fees += FEE; w.xrp -= FEE; open.splice(open.indexOf(o), 1);
     }
     if (t && t.mid) mark(w, t.mid, l.L, l.rx);
-    if (i + 1 >= ledgers.length || !c || cm.length < 4 || !cm[cm.length - 4] || st.basis.length < 20 || open.length) continue;
+    if (i + p.exec_delay_ledgers >= ledgers.length || !c || cm.length < 4 || !cm[cm.length - 4] || st.basis.length < 20 || open.length) continue;
     const mv = (c / cm[cm.length - 4] - 1) * 1e4;
     if (Math.abs(mv) < p.move_bps) continue;
     const basis = [...st.basis].sort((a, b) => a - b)[Math.floor(st.basis.length / 2)];
-    const fair = c * basis; const nx = ledgers[i + 1];
+    const fair = c * basis; const nx = ledgers[i + p.exec_delay_ledgers];
+    if (nx.L !== l.L + p.exec_delay_ledgers) continue;
     if (mv > 0) { // buy stale asks below fair on N+1
       const lv = nx.bk[P].a.filter(([px]) => px < fair * (1 - p.edge_bps / 1e4));
       const size = Math.min(p.max_size_xrp, lv.reduce((s, x) => s + x[1], 0));
