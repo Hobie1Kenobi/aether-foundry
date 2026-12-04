@@ -23,14 +23,23 @@ function readRows(file) {
   return out;
 }
 
-function score(rows, policy) {
+function mergeRows(slowRows, fastRows) {
+  if (!fastRows || !fastRows.length) return slowRows || [];
+  return (slowRows || []).concat(fastRows).sort((a, b) => Date.parse(a.ts) - Date.parse(b.ts));
+}
+
+function score(rows, policy, opts) {
   const bar = policy.graduation;
-  const sims = rows.filter((r) => r.decision === "simulated" && Array.isArray(r.variants));
-  const counts = rows.reduce((a, r) => { a[r.decision] = (a[r.decision] || 0) + 1; return a; }, {});
-  const out = { label: LABEL, ticks: sims.length, decisions: counts, first_ts: sims.length ? sims[0].ts : null, last_ts: sims.length ? sims[sims.length - 1].ts : null, variants: [] };
+  const all = mergeRows(rows, opts && opts.fastRows);
+  const sims = all.filter((r) => r.decision === "simulated" && Array.isArray(r.variants));
+  const counts = all.reduce((a, r) => { a[r.decision] = (a[r.decision] || 0) + 1; return a; }, {});
+  const slowSims = (rows || []).filter((r) => r.decision === "simulated" && Array.isArray(r.variants));
+  const out = { label: LABEL, ticks: sims.length, slow_ticks: slowSims.length, decisions: counts, first_ts: sims.length ? sims[0].ts : null, last_ts: sims.length ? sims[sims.length - 1].ts : null, variants: [] };
+  const slowSpan = slowSims.length > 1 ? Date.parse(slowSims[slowSims.length - 1].ts) - Date.parse(slowSims[0].ts) : 0;
   const spanMs = sims.length > 1 ? Date.parse(out.last_ts) - Date.parse(out.first_ts) : 0;
   out.days_covered = +(spanMs / 86400000).toFixed(3);
-  out.tick_coverage_pct = spanMs > 0 ? +Math.min(100, ((sims.length - 1) / (spanMs / policy.interval_ms)) * 100).toFixed(1) : null;
+  // coverage for the 90s wallets uses the 90s journal only (ledger-cadence rows would otherwise inflate it)
+  out.tick_coverage_pct = slowSpan > 0 ? +Math.min(100, ((slowSims.length - 1) / (slowSpan / policy.interval_ms)) * 100).toFixed(1) : null;
   const last = sims[sims.length - 1];
   if (last) {
     out.last_market = { mid: last.market.mid, spread_bps: last.market.spread_bps };
@@ -42,6 +51,8 @@ function score(rows, policy) {
     const end = series[series.length - 1].x;
     // each variant has its OWN graduation clock: days from its first journaled tick (HS08CB was added 2026-12-04)
     const vDays = series.length > 1 ? (Date.parse(series[series.length - 1].ts) - Date.parse(series[0].ts)) / 86400000 : 0;
+    const interval = v.cadence === "ledger" ? 4000 : policy.interval_ms;
+    const vCover = vDays > 0 ? +Math.min(100, ((series.length - 1) / ((vDays * 86400000) / interval)) * 100).toFixed(1) : null;
     let maxDd = 0;
     let peak = -Infinity;
     for (const s of series) { peak = Math.max(peak, s.x.equity_xrp); maxDd = Math.max(maxDd, peak > 0 ? ((peak - s.x.equity_xrp) / peak) * 100 : 0); }
@@ -60,7 +71,7 @@ function score(rows, policy) {
     if (bar.require_positive_net_pnl_xrp && !(end.pnl_xrp > 0)) reasons.push(`net P&L ${end.pnl_xrp} XRP is not positive`);
     if (bar.require_positive_edge_vs_hold && !(end.edge_vs_hold_xrp > 0)) reasons.push(`edge vs buy-and-hold ${end.edge_vs_hold_xrp} XRP is not positive`);
     if (!(maxDd < bar.max_drawdown_pct)) reasons.push(`max drawdown ${maxDd.toFixed(3)}% is not under ${bar.max_drawdown_pct}%`);
-    out.variants.push({ id: v.id, half_spread: v.half_spread, ref: v.ref || null, days_covered: +vDays.toFixed(3), first_ts: series[0].ts, ticks: series.length, equity_xrp: end.equity_xrp, net_pnl_xrp: end.pnl_xrp, hold_xrp: end.hold_xrp,
+    out.variants.push({ id: v.id, half_spread: v.half_spread, ref: v.ref || null, cadence: v.cadence || "90s", days_covered: +vDays.toFixed(3), first_ts: series[0].ts, tick_coverage_pct: vCover, ticks: series.length, equity_xrp: end.equity_xrp, net_pnl_xrp: end.pnl_xrp, hold_xrp: end.hold_xrp,
       edge_vs_hold_xrp: end.edge_vs_hold_xrp, realized_xrp: end.realized_xrp, unrealized_xrp: end.unrealized_xrp, fees_xrp: end.fees_xrp_total,
       fills: end.fill_count_total, fill_xrp: end.fill_xrp_total, txs: end.tx_count_total, inventory_xrp: end.inventory_xrp, max_drawdown_pct: +maxDd.toFixed(4),
       avg_daily_pnl_xrp: daily.length ? +(end.pnl_xrp / Math.max(vDays, 1 / 24)).toFixed(6) : 0, daily,
@@ -79,7 +90,7 @@ function render(s) {
   for (const w of s.warnings || []) L.push(`warning: ${w}`);
   for (const v of s.variants) {
     if (!v.ticks) { L.push(`${v.id}: no data yet`); continue; }
-    L.push(`${v.id} (half spread ${(v.half_spread * 10000).toFixed(0)} bps${v.ref ? `, anchored to ${v.ref}` : ""}, own clock ${v.days_covered} d): net ${v.net_pnl_xrp.toFixed(4)} XRP | edge vs hold ${v.edge_vs_hold_xrp.toFixed(4)} | realized ${v.realized_xrp.toFixed(4)} | fees ${v.fees_xrp.toFixed(6)} | fills ${v.fills} (${v.fill_xrp.toFixed(2)} XRP) | max DD ${v.max_drawdown_pct.toFixed(3)}% | avg/day ${v.avg_daily_pnl_xrp.toFixed(4)}`);
+    L.push(`${v.id} (half spread ${(v.half_spread * 10000).toFixed(0)} bps${v.ref ? `, anchored to ${v.ref}` : ""}${v.cadence && v.cadence !== "90s" ? `, ${v.cadence} cadence` : ""}, own clock ${v.days_covered} d${v.tick_coverage_pct !== null && v.tick_coverage_pct !== undefined ? `, coverage ${v.tick_coverage_pct}%` : ""}): net ${v.net_pnl_xrp.toFixed(4)} XRP | edge vs hold ${v.edge_vs_hold_xrp.toFixed(4)} | realized ${v.realized_xrp.toFixed(4)} | fees ${v.fees_xrp.toFixed(6)} | fills ${v.fills} (${v.fill_xrp.toFixed(2)} XRP) | max DD ${v.max_drawdown_pct.toFixed(3)}% | avg/day ${v.avg_daily_pnl_xrp.toFixed(4)}`);
     for (const d of v.daily) L.push(`    ${d.day} CT: ${d.pnl_xrp >= 0 ? "+" : ""}${d.pnl_xrp.toFixed(4)} XRP, ${d.fills} fills, ${d.ticks} ticks`);
     L.push(`    graduation bar: ${v.bar_met ? "MET (eligible to propose pilot; owner approval still required)" : `NOT MET -- ${v.bar_reasons.join("; ")}`}`);
   }
@@ -94,7 +105,11 @@ function main(argv, deps) {
   const ji = args.indexOf("--journal");
   const journal = ji >= 0 ? args[ji + 1] : (env.SHADOW_MM_JOURNAL || "/workspace/foundry-ops/shadow-mm/journal.jsonl");
   const policy = JSON.parse(fs.readFileSync(env.SHADOW_MM_POLICY || path.join(__dirname, "..", "..", "policy", "shadow-mm-mainnet.json"), "utf8"));
-  const s = score(readRows(journal), policy);
+  const cfg = policy.hs08cb || {};
+  const fastDir = env.SHADOW_MM_HS08CB_DIR || cfg.journal_dir || "/workspace/foundry-ops/shadow-mm/hs08cb";
+  let fastRows = [];
+  try { fastRows = require("./fast").loadFastRows(fastDir, cfg.journal_prefix || "hs08cb"); } catch (_) { /* no ledger journal yet */ }
+  const s = score(readRows(journal), policy, { fastRows });
   write(args.includes("--json") ? `${JSON.stringify(s, null, 1)}\n` : render(s));
   return 0;
 }

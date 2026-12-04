@@ -1,9 +1,18 @@
 {
   "label": "mainnet shadow, simulated, no orders, not revenue",
   "mode": "read-only shadow (owner-approved t366u, step 1 of 3); places NO orders, holds NO keys, signs NOTHING",
-  "pair": { "base": "XRP", "quote": "RLUSD", "quote_currency_hex": "524C555344000000000000000000000000000000", "quote_issuer": "rMxCKbEDwqr76QuheSUMdEGf4B9xJ8m5De" },
+  "pair": {
+    "base": "XRP",
+    "quote": "RLUSD",
+    "quote_currency_hex": "524C555344000000000000000000000000000000",
+    "quote_issuer": "rMxCKbEDwqr76QuheSUMdEGf4B9xJ8m5De"
+  },
   "network_id_required": 0,
-  "rpc_hosts": ["https://xrplcluster.com", "https://s2.ripple.com", "https://s1.ripple.com"],
+  "rpc_hosts": [
+    "https://xrplcluster.com",
+    "https://s2.ripple.com",
+    "https://s1.ripple.com"
+  ],
   "interval_ms": 90000,
   "book_limit": 100,
   "virtual_notional_xrp": 1000,
@@ -15,12 +24,37 @@
   "quote_expiry_seconds": 300,
   "tx_fee_floor_drops": 12,
   "count_cancel_and_create_per_refresh": true,
-  "reserve_xrp": { "base": 1, "trustline": 0.2, "per_offer": 0.2 },
+  "reserve_xrp": {
+    "base": 1,
+    "trustline": 0.2,
+    "per_offer": 0.2
+  },
   "variants": [
-    { "id": "SHADOW_MM_HS20", "half_spread": 0.002, "mirrors": "MM_10X half spread (unleveraged spot)" },
-    { "id": "SHADOW_MM_HS30", "half_spread": 0.003, "mirrors": "MM_5X half spread (unleveraged spot)" },
-    { "id": "SHADOW_MM_HS40", "half_spread": 0.004, "mirrors": "MM_2X half spread (unleveraged spot)" },
-    { "id": "SHADOW_MM_HS08CB", "half_spread": 0.0008, "ref": "coinbase", "added": "2026-12-04 (owner approved t373s3745)", "mirrors": "alpha replay best arm: 8 bps half spread quoted around the Coinbase XRP/USD price x rolling DEX/CB basis; own 14-day clock from its first tick" }
+    {
+      "id": "SHADOW_MM_HS20",
+      "half_spread": 0.002,
+      "mirrors": "MM_10X half spread (unleveraged spot)"
+    },
+    {
+      "id": "SHADOW_MM_HS30",
+      "half_spread": 0.003,
+      "mirrors": "MM_5X half spread (unleveraged spot)"
+    },
+    {
+      "id": "SHADOW_MM_HS40",
+      "half_spread": 0.004,
+      "mirrors": "MM_2X half spread (unleveraged spot)"
+    },
+    {
+      "id": "SHADOW_MM_HS08CB",
+      "half_spread": 0.0008,
+      "ref": "coinbase",
+      "added": "2026-12-04 (owner approved t373s3745)",
+      "mirrors": "alpha replay best arm: 8 bps half spread quoted around the Coinbase XRP/USD price x rolling DEX/CB basis; own 14-day clock from its first tick; per-ledger cadence from 2026-12-04 13:47 CT",
+      "cadence": "ledger",
+      "requote_move": 0.0003,
+      "cadence_changed": "2026-12-04 (owner approved t374u): 90s snapshot -> every validated ledger (~3-5s), L3 fill model; 14-day clock NOT reset (still counted from first tick ~13:43 CT)"
+    }
   ],
   "graduation": {
     "min_days": 14,
@@ -28,5 +62,20 @@
     "require_positive_net_pnl_xrp": true,
     "require_positive_edge_vs_hold": true,
     "next_step": "~100 XRP real pilot ONLY with Hobie's explicit later approval"
+  },
+  "hs08cb": {
+    "cadence": "per_validated_ledger",
+    "journal_dir": "/workspace/foundry-ops/shadow-mm/hs08cb",
+    "journal_prefix": "hs08cb",
+    "journal_cap_mb": 500,
+    "state_file": "/workspace/foundry-ops/shadow-mm/hs08cb-state.json",
+    "cb_stale_ms": 5000,
+    "cb_dislocation_pull": 0.01,
+    "cb_dislocation_resume": 0.008,
+    "cb_rest_ms": 1500,
+    "cb_basis_min": 10,
+    "flush_delay_ms": 1500,
+    "landing_weight": 0.5,
+    "clock": "not reset; first tick remains the earliest journaled HS08CB row (90s journal, then this ledger journal)"
   }
 }

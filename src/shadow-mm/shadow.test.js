@@ -171,9 +171,8 @@ test("tick journals labelled simulated rows, detects a trade-through fill, and h
   const r1 = await shadow.tick(ctx);
   assert.equal(r1.label, "mainnet shadow, simulated, no orders, not revenue");
   assert.equal(r1.orders_placed, 0); assert.equal(r1.mainnet, true); assert.equal(r1.simulated, true);
-  assert.equal(r1.variants.length, 4);
-  assert.equal(r1.variants[3].id, "SHADOW_MM_HS08CB");
-  assert.match(r1.variants[3].ref_source, /dex_mid/);
+  assert.equal(r1.variants.length, 3);
+  assert.ok(!r1.variants.some((v) => v.id === "SHADOW_MM_HS08CB"), "ledger-cadence HS08CB is not on the 90s loop");
   const hs20bid = r1.variants[0].quotes.find((q) => q.side === "bid").price;
   t += 90000; mstate.ledger = 120;
   mstate.asks = [[hs20bid - 0.0001, 10], [1.0005, 1000]]; // a real ask now rests through our best bid
@@ -230,20 +229,19 @@ test("scorecard: bar met after 14+ days positive with small drawdown; not met wh
   assert.match(scorecard.render(ok), /graduation bar: MET/);
 });
 
-test("HS08CB quotes around the Coinbase-anchored price after a basis warm-up, and keeps its own clock", async () => {
-  const dir = tmp();
-  const env = { SHADOW_MM_JOURNAL: path.join(dir, "j.jsonl"), SHADOW_MM_STATE: path.join(dir, "s.json"), SHADOW_MM_KILL_FILE: path.join(dir, "K") };
-  const mstate = { ledger: 100, asks: [[1.0005, 1000]], bids: [[0.9995, 1000]], ammPrice: 1.0 };
-  let cb = 0.98; // Coinbase 2% below the DEX: basis = 1/0.98
-  const ctx = shadow.buildContext(env, { rpc: fakeRpc(mstate), cb: async () => cb, clock: (() => { let t = Date.parse("2026-12-01T00:00:00Z"); return () => new Date((t += 90000)); })() });
-  let last;
-  for (let i = 0; i < 11; i += 1) { mstate.ledger += 20; last = await shadow.tick(ctx); }
-  const v = last.variants[3];
-  assert.equal(v.ref_source, "coinbase");
-  assert.ok(Math.abs(v.anchor_mid - 1.0) < 1e-6, "anchor = CB mid x basis = DEX mid while they agree");
-  cb = 0.99; // Coinbase jumps ~1%: anchor moves, bids/asks follow it, not the stale DEX mid
-  mstate.ledger += 20; last = await shadow.tick(ctx);
-  assert.ok(last.variants[3].anchor_mid > 1.005);
-  assert.ok(last.variants[3].quotes.every((q) => q.side !== "bid" || q.price < last.market.best_ask), "post-only still enforced");
-  assert.equal(last.orders_placed, 0);
+test("scorecard merges the per-ledger HS08CB journal without resetting its clock", () => {
+  const pol = Object.assign({}, POLICY, { interval_ms: 86400000 / 16 });
+  const slow = rowsFor(2, 1); // 2 days of 90s-style rows, includes a stub HS08CB
+  const first = "2026-12-04T19:43:00.000Z";
+  const fast = [];
+  for (let i = 0; i < 20; i += 1) {
+    const ts = new Date(Date.parse(first) + i * 4000).toISOString();
+    fast.push({ ts, decision: "simulated", market: { mid: 1, spread_bps: 5 }, variants: [{ id: "SHADOW_MM_HS08CB", equity_xrp: 1000 + i * 0.01, pnl_xrp: i * 0.01, hold_xrp: 1000, edge_vs_hold_xrp: i * 0.01, realized_xrp: 0, unrealized_xrp: 0, fees_xrp_total: 0, fill_count_total: i, fill_xrp_total: 0, tx_count_total: i, inventory_xrp: 0, max_drawdown_pct: 0 }] });
+  }
+  const s = scorecard.score(slow, pol, { fastRows: fast });
+  const v = s.variants.find((x) => x.id === "SHADOW_MM_HS08CB");
+  assert.ok(v.ticks > 20, "slow stub rows plus ledger rows");
+  assert.equal(v.first_ts, slow[0].ts, "clock starts at the first (90s) tick, not the cadence change");
+  assert.equal(v.cadence, "ledger");
+  assert.ok(v.days_covered > 0);
 });

@@ -12,7 +12,7 @@
  * the only network client is ReadOnlyRpc, which refuses anything but read methods.
  *
  * Default-off: SHADOW_MM_RUN=yes runs the loop; --once runs one tick; otherwise prints health.
- * Kill switch: the file /workspace/foundry-ops/SHADOW-PAUSE stops all simulation (journaled as paused).
+ * Kill switch: the file /workspace/foundry-ops/SHADOW-PAUSE stops all simulation (journaled as paused).\n * HS20/HS30/HS40 stay on this 90s loop. SHADOW_MM_HS08CB is driven per validated ledger by src/shadow-mm/fast.js.
  */
 
 const fs = require("node:fs");
@@ -158,7 +158,7 @@ async function tick(ctx) {
   // Coinbase anchor for variants with ref "coinbase": fair = CB mid x rolling median(DEX mid / CB mid).
   // Until 10 basis samples exist (or if Coinbase is unreachable) such a variant quotes off the DEX mid and says so.
   let cbMid = null; let refMid = null; let refSource = null;
-  if (policy.variants.some((v) => v.ref === "coinbase")) {
+  if (policy.variants.some((v) => v.ref === "coinbase" && v.cadence !== "ledger")) {
     cbMid = ctx.cb ? await ctx.cb() : null;
     state.cb_basis = state.cb_basis || [];
     if (cbMid) { state.cb_basis.push(m.snap.mid / cbMid); if (state.cb_basis.length > 200) state.cb_basis.shift(); }
@@ -166,7 +166,8 @@ async function tick(ctx) {
     else refSource = cbMid ? "dex_mid (warming up basis)" : "dex_mid (coinbase unavailable)";
   }
   const variants = [];
-  for (const v of policy.variants) {
+  // HS08CB (cadence: ledger) is driven by src/shadow-mm/fast.js on every validated ledger, not this 90s loop.
+  for (const v of policy.variants.filter((x) => x.cadence !== "ledger")) {
     if (!state.variants[v.id]) state.variants[v.id] = sim.newVariant(v, m.snap.mid, policy, now.toISOString());
     const isCb = v.ref === "coinbase";
     const out = sim.stepVariant(state.variants[v.id], m.snap, obs, policy, { fee_drops: m.feeDrops, ref_mid: isCb ? refMid : null });
@@ -204,6 +205,14 @@ async function main(argv, deps) {
   const interval = ctx.intervalMs;
   let stopped = false;
   if (o.stop) o.stop(() => { stopped = true; });
+  // Per-ledger HS08CB loop (owner-approved t374u). Same process, same SHADOW-PAUSE, no keys.
+  let fast = null;
+  if (!o.noFast) {
+    try {
+      const { startFast } = require("./fast");
+      fast = startFast({ env, policy: ctx.policy, killFile: ctx.killFile, log: write, sharedStateFile: ctx.stateFile });
+    } catch (e) { write(`hs08cb fast start error: ${String(e.message || e).slice(0, 200)}\n`); }
+  }
   const wallNow = o.wallNow || (() => Date.now());
   const sleep = o.sleep || ((ms) => new Promise((r) => setTimeout(r, ms)));
   let deadline = wallNow();
@@ -222,6 +231,7 @@ async function main(argv, deps) {
       await sleep(Math.min(left, SLEEP_CHUNK_MS));
     }
   }
+  if (fast && fast.stop) try { fast.stop(); } catch (_) { /* ignore */ }
   return 0;
 }
 
