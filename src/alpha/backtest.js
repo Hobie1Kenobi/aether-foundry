@@ -79,7 +79,7 @@ function flowThrough(led, side, price, prevAmm) {
 
 /** Passive market maker on the XRP/RLUSD CLOB with L3 queue + ledger-batch fills. */
 function passiveMM(ledgers, params) {
-  const p = Object.assign({ half_spread_bps: 20, size_xrp: 50, skew: 0.5, max_inv_xrp: 250, requote_bps: 10, ref: "micro", ttl_ledgers: 20, notional_xrp: 1000, stop_on_cex_move_bps: 0 }, params || {});
+  const p = Object.assign({ half_spread_bps: 20, size_xrp: 50, skew: 0.5, max_inv_xrp: 250, requote_bps: 10, ref: "micro", ttl_ledgers: 20, notional_xrp: 1000, stop_on_cex_move_bps: 0, flow_share: 1 }, params || {});
   const first = ledgers.find((l) => top(l, P) && top(l, P).mid);
   if (!first) return null;
   const w = newBook(top(first, P).mid, p.notional_xrp);
@@ -92,7 +92,8 @@ function passiveMM(ledgers, params) {
     for (const q of quotes) {
       if (l.L <= q.L || q.rem <= 0) continue;
       const fl = flowThrough(l, q.side, q.price, prevAmm);
-      const weight = l.L === q.L + 1 ? 0.5 : 1;
+      // flow_share < 1 = competition haircut: other bots at our price take part of the flow we "saw".
+      const weight = (l.L === q.L + 1 ? 0.5 : 1) * p.flow_share;
       let avail = fl.better * weight;
       const eqEat = fl.equal * weight;
       if (eqEat > q.ahead) { avail += eqEat - q.ahead; q.ahead = 0; } else q.ahead -= eqEat;
@@ -197,6 +198,21 @@ function arbFromOpps(opps, kind, ledgers) {
     median_size: capt.length ? capt.map((o) => o.size_base || o.size_xrp).sort((a, b) => a - b)[Math.floor(capt.length / 2)] : null };
 }
 
+function markouts(trades, ledgers, horizons) {
+  const idx = new Map(ledgers.map((l, i) => [l.L, i])); const out = {};
+  for (const h of horizons) {
+    let sum = 0; let vol = 0;
+    for (const t of trades) {
+      const i = idx.get(t.L); const f = i !== undefined ? ledgers[i + h] : null; const m = f && top(f, P);
+      if (!m || !m.mid) continue;
+      const buy = t.side === "bid" || t.side === "buy";
+      sum += (buy ? m.mid - t.price : t.price - m.mid) * t.size / m.mid; vol += t.size;
+    }
+    out[`${h}_ledgers`] = vol ? +((sum / vol) * 1e4).toFixed(2) : null; // bps per XRP traded (positive = good)
+  }
+  return out;
+}
+
 function finish(name, params, w, ledgers) {
   const c = w.curve; const last = c.length ? c[c.length - 1] : [0, 0, 0];
   const hours = c.length > 1 ? (c[c.length - 1][1] - c[0][1]) / 3.6e6 : 0;
@@ -210,7 +226,8 @@ function finish(name, params, w, ledgers) {
   return { strategy: name, params, hours: +hours.toFixed(2), edge_vs_hold_xrp: +last[2].toFixed(4), per_day_xrp: hours ? +((last[2] / hours) * 24).toFixed(3) : null,
     per_day_pct_of_book: hours ? +(((last[2] / hours) * 24 / params.notional_xrp) * 100).toFixed(3) : null,
     fills: w.fills, volume_xrp: +w.vol.toFixed(2), txs: w.txs, fees_xrp: +w.fees.toFixed(6), max_drawdown_pct: +(w.maxdd * 100).toFixed(3),
-    sharpe_hourly: sd > 0 ? +(mean / sd).toFixed(3) : null, hourly_samples: buckets.length, decay_by_third_xrp: thirds, trades: w.trades };
+    sharpe_hourly: sd > 0 ? +(mean / sd).toFixed(3) : null, hourly_samples: buckets.length, decay_by_third_xrp: thirds,
+    markout_bps: markouts(w.trades, ledgers, [1, 10, 50]), trades: w.trades };
 }
 
 /** Capacity: rerun a strategy at growing size; capacity = largest size whose per-day edge still rises. */

@@ -193,6 +193,27 @@ function detectAll(data, cfg) {
   }
   sum.taker_flow = flow;
 
+  // Who wins? Markout of REAL maker fills (from the maker's side): negative = takers were informed (toxic flow).
+  {
+    const P0 = "XRP/RLUSD"; const idx = new Map(ledgers.map((l, i) => [l.L, i]));
+    const acc = {}; const all = { 1: [0, 0], 10: [0, 0], 50: [0, 0] }; const takerAcc = {};
+    for (let i = 0; i < ledgers.length; i += 1) {
+      for (const t of ledgers[i].txs) for (const e of t.ev || []) {
+        if (e[0] !== P0 || (e[2] !== "part" && e[2] !== "fill") || !(e[7] > 0)) continue;
+        for (const k of [1, 10, 50]) {
+          const f = ledgers[i + k]; if (!f || f.L !== ledgers[i].L + k) continue; const m = top(f, P0); if (!m || !m.mid) continue;
+          const mo = (e[1] === "a" ? e[5] - m.mid : m.mid - e[5]) / m.mid * e[7];
+          all[k][0] += mo; all[k][1] += e[7];
+          if (k === 10) { const a = acc[e[3]] || (acc[e[3]] = [0, 0]); a[0] += mo; a[1] += e[7]; const ta = takerAcc[t.a] || (takerAcc[t.a] = [0, 0]); ta[0] -= mo; ta[1] += e[7]; }
+        }
+      }
+    }
+    void idx;
+    const bps = (x) => (x[1] ? +((x[0] / x[1]) * 1e4).toFixed(2) : null);
+    const topN = (o) => Object.entries(o).sort((a, b) => b[1][1] - a[1][1]).slice(0, 5).map(([a, v]) => ({ account: a, volume_base: Math.round(v[1]), markout_10_ledgers_bps: bps(v) }));
+    sum.real_fill_markouts = { pair: P0, maker_side_bps: { k1: bps(all[1]), k10: bps(all[10]), k50: bps(all[50]) }, top_makers: topN(acc), top_takers_edge_bps: topN(takerAcc) };
+  }
+
   // Competitor fingerprint: one tx that moves both the AMM and CLOB offers of the same pair.
   const arbTx = {}; let arbTxN = 0;
   for (const l of ledgers) for (const t of l.txs) {

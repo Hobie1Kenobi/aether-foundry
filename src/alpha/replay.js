@@ -22,7 +22,15 @@ function loadLedgers(opts) {
     else if (r.t === "gap") gaps.push(r);
   });
   const out = [...leds.values()].sort((a, b) => a.L - b.L);
-  for (const l of out) l.txs = txs.get(l.L) || [];
+  const minSize = o.minLevelBase || { XRP: 1, other: 0.01 };
+  for (const l of out) {
+    l.txs = txs.get(l.L) || [];
+    // Dust levels (e.g. 0.000024 XRP) can sit "through" the book; nobody can trade size there. Drop them.
+    for (const [pid, bk] of Object.entries(l.bk || {})) {
+      const m = pid.startsWith("XRP/") ? minSize.XRP : minSize.other;
+      bk.b = bk.b.filter((x) => x[1] >= m); bk.a = bk.a.filter((x) => x[1] >= m);
+    }
+  }
   return { ledgers: out, meta, gaps };
 }
 

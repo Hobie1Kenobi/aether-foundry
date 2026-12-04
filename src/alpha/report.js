@@ -42,6 +42,7 @@ function run(opts) {
   const mmRuns = [];
   for (const hs of [6, 8, 10, 12, 15, 20, 30]) for (const ref of ["micro", "cex", "amm"]) mmRuns.push(strip(bt.passiveMM(led, Object.assign({}, mmBase, { half_spread_bps: hs, ref }))));
   const bestMM = mmRuns.filter(Boolean).sort((a, b) => b.edge_vs_hold_xrp - a.edge_vs_hold_xrp)[0];
+  const realism = bestMM ? [1, 0.5, 0.25, 0.1].map((fs) => { const r = bt.passiveMM(led, Object.assign({}, bestMM.params, { flow_share: fs })); return { flow_share: fs, edge_vs_hold_xrp: r.edge_vs_hold_xrp, per_day_pct_of_book: r.per_day_pct_of_book, fills: r.fills, max_drawdown_pct: r.max_drawdown_pct }; }) : null;
   const mmCap = bestMM ? bt.capacityCurve(led, bt.passiveMM, bestMM.params, "size_xrp", [10, 25, 50, 100, 250, 500]) : null;
   const sniperRuns = [];
   for (const mv of [8, 12, 20]) for (const hold of [2, 5, 15]) for (const delay of [1, 2]) sniperRuns.push(strip(bt.cexLeadTaker(led, { move_bps: mv, edge_bps: 3, hold_ledgers: hold, max_size_xrp: 100, exec_delay_ledgers: delay })));
@@ -87,7 +88,7 @@ function run(opts) {
 
   const rep = { label: LABEL, at: new Date().toISOString(), window_hours: det.summary.ledgers ? +((led[led.length - 1].rx - led[0].rx) / 3.6e6).toFixed(2) : 0,
     gaps_in_recording: loaded.gaps.length, transfer_rates: tr, detectors: det.summary,
-    backtests: { passive_mm: mmRuns, passive_mm_best: bestMM, passive_mm_capacity: mmCap, cex_lead_taker: sniperRuns, cex_lead_best: bestSn, cex_lead_capacity: snCap, amm_clob_arb: arbAmm, loop_arb: arbLoop },
+    backtests: { passive_mm: mmRuns, passive_mm_best: bestMM, passive_mm_capacity: mmCap, passive_mm_competition_haircut: realism, cex_lead_taker: sniperRuns, cex_lead_best: bestSn, cex_lead_capacity: snCap, amm_clob_arb: arbAmm, loop_arb: arbLoop },
     mistakes: msum, learning: learn, proposals: props };
   writeJson(path.join(data, "reports", "latest.json"), rep);
   const line = dailyLine(rep);
