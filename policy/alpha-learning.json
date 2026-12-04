@@ -1,0 +1,32 @@
+{
+  "_label": "ALPHA LEARNING POLICY -- shadow/sandbox only. Mainnet stays READ-ONLY; nothing here can sign, submit, or touch a key.",
+  "version": 1,
+  "targets": {
+    "alpha_paper_mm": {
+      "auto_apply": true,
+      "what": "paper-only passive XRP/RLUSD market maker replayed over recorded mainnet L2/L3 data (src/alpha/backtest.js)",
+      "bounds": {
+        "half_spread_bps": [5, 60],
+        "skew": [0, 1.5],
+        "size_xrp": [10, 250],
+        "requote_bps": [3, 30],
+        "max_inv_xrp": [50, 400],
+        "ttl_ledgers": [5, 60],
+        "stop_on_cex_move_bps": [0, 40]
+      },
+      "max_step_frac": 0.5,
+      "min_train_hours": 1,
+      "min_improvement_xrp_per_day": 0.5,
+      "rollback_if_next_window_worse": true
+    },
+    "shadow_mm_hs_variants": {
+      "auto_apply": false,
+      "why_not": "changing HS20/HS30/HS40 mid-run would reset their 14-day graduation clock; proposals only, for Hobie"
+    },
+    "perps_sandbox_cells": {
+      "auto_apply": false,
+      "why_not": "live test-XRP cells; any change must be tested, backed up (.bak-YYYYMMDD) and committed by hand first. Paused cells stay paused; no fund moves."
+    }
+  },
+  "never": ["mainnet signing", "mainnet submits", "loading seeds or keys", "moving funds between perps cells", "unpausing cells paused at the 50% drawdown limit"]
+}

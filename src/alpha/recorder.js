@@ -122,7 +122,16 @@ class Recorder {
     const bids = await get(p.quoteA, p.baseA);
     const L = Math.min(asks.ledger, bids.ledger);
     const bk = this.books.get(p.id);
+    // Reconstruction check: does our stream-maintained top of book match the server's snapshot?
+    const before = bk.snapLedger ? { b: bk.levels("b", 3), a: bk.levels("a", 3) } : null;
     bk.loadSnapshot(asks.offers, bids.offers, L);
+    if (before && L === this.flushedLedger) {
+      const after = { b: bk.levels("b", 3), a: bk.levels("a", 3) };
+      const same = (x, y) => x.length === y.length && x.every((l, i) => Math.abs(l[0] / y[i][0] - 1) < 1e-6 && Math.abs(l[1] - y[i][1]) <= 1e-6 * Math.max(1, l[1]));
+      const ok = same(before.b, after.b) && same(before.a, after.a);
+      this.stats.recon_checks = (this.stats.recon_checks || 0) + 1;
+      if (ok) this.stats.recon_match = (this.stats.recon_match || 0) + 1;
+    }
     for (const ev of this.recent) if (ev.p === p.id && ev.L > L) bk.apply(ev);
     bk.snapLedger = Math.max(L, this.flushedLedger || 0);
     this.out.write({ t: "snap", L, p: p.id, ts: new Date().toISOString(), o: [...bk.offers.entries()].map(([idx, o]) => [idx.slice(0, 16), o.s, sig(o.px), sig(o.sz, 8), o.acct, o.seq]) });
