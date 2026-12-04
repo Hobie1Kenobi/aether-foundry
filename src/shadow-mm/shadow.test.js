@@ -171,7 +171,9 @@ test("tick journals labelled simulated rows, detects a trade-through fill, and h
   const r1 = await shadow.tick(ctx);
   assert.equal(r1.label, "mainnet shadow, simulated, no orders, not revenue");
   assert.equal(r1.orders_placed, 0); assert.equal(r1.mainnet, true); assert.equal(r1.simulated, true);
-  assert.equal(r1.variants.length, 3);
+  assert.equal(r1.variants.length, 4);
+  assert.equal(r1.variants[3].id, "SHADOW_MM_HS08CB");
+  assert.match(r1.variants[3].ref_source, /dex_mid/);
   const hs20bid = r1.variants[0].quotes.find((q) => q.side === "bid").price;
   t += 90000; mstate.ledger = 120;
   mstate.asks = [[hs20bid - 0.0001, 10], [1.0005, 1000]]; // a real ask now rests through our best bid
@@ -226,4 +228,22 @@ test("scorecard: bar met after 14+ days positive with small drawdown; not met wh
   assert.equal(deep.variants[0].bar_met, false);
   assert.ok(deep.variants[0].bar_reasons.some((r) => /drawdown/.test(r)));
   assert.match(scorecard.render(ok), /graduation bar: MET/);
+});
+
+test("HS08CB quotes around the Coinbase-anchored price after a basis warm-up, and keeps its own clock", async () => {
+  const dir = tmp();
+  const env = { SHADOW_MM_JOURNAL: path.join(dir, "j.jsonl"), SHADOW_MM_STATE: path.join(dir, "s.json"), SHADOW_MM_KILL_FILE: path.join(dir, "K") };
+  const mstate = { ledger: 100, asks: [[1.0005, 1000]], bids: [[0.9995, 1000]], ammPrice: 1.0 };
+  let cb = 0.98; // Coinbase 2% below the DEX: basis = 1/0.98
+  const ctx = shadow.buildContext(env, { rpc: fakeRpc(mstate), cb: async () => cb, clock: (() => { let t = Date.parse("2026-12-01T00:00:00Z"); return () => new Date((t += 90000)); })() });
+  let last;
+  for (let i = 0; i < 11; i += 1) { mstate.ledger += 20; last = await shadow.tick(ctx); }
+  const v = last.variants[3];
+  assert.equal(v.ref_source, "coinbase");
+  assert.ok(Math.abs(v.anchor_mid - 1.0) < 1e-6, "anchor = CB mid x basis = DEX mid while they agree");
+  cb = 0.99; // Coinbase jumps ~1%: anchor moves, bids/asks follow it, not the stale DEX mid
+  mstate.ledger += 20; last = await shadow.tick(ctx);
+  assert.ok(last.variants[3].anchor_mid > 1.005);
+  assert.ok(last.variants[3].quotes.every((q) => q.side !== "bid" || q.price < last.market.best_ask), "post-only still enforced");
+  assert.equal(last.orders_placed, 0);
 });

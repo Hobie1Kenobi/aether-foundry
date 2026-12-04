@@ -79,14 +79,15 @@ function marks(st, mid) {
 }
 
 /** Quotes for one variant from the sandbox MM decide(), clipped to spot balances, reserve and post-only. */
-function planQuotes(st, market, policy) {
+function planQuotes(st, market, policy, refMid) {
   const mid = market.mid;
+  const ref = refMid > 0 ? refMid : mid; // quoting anchor (the Coinbase-anchored variant passes its own); equity/marks still use the real mid
   const equity = st.xrp + st.rlusd / mid;
   const lev = "1";
   const d = mm.decide({
     cell: { leverage: lev },
     params: { half_spread: { [lev]: st.half_spread }, levels: policy.levels, requote_move: policy.requote_move, inventory_skew: policy.inventory_skew },
-    market: { index: mid, mark: mid },
+    market: { index: ref, mark: ref },
     budget: { notional: policy.utilization * (equity / 2) * mid },
     account: { netSize: st.xrp - equity / 2 },
   });
@@ -126,17 +127,18 @@ function stepVariant(st, market, obs, policy, ctx) {
     }
   }
   const live = st.quotes.filter((q) => q.size >= 1e-6 && q.expires_ripple > market.ripple_time);
-  const moved = st.quote_ref ? Math.abs(market.mid - st.quote_ref) / st.quote_ref : Infinity;
+  const refMid = ctx.ref_mid > 0 ? ctx.ref_mid : market.mid;
+  const moved = st.quote_ref ? Math.abs(refMid - st.quote_ref) / st.quote_ref : Infinity;
   const needRequote = !live.length || fills.length > 0 || moved > policy.requote_move || live.length !== st.quotes.length;
   let txs = 0;
   let reason = "resting";
   if (needRequote) {
-    const plan = planQuotes(st, market, policy);
+    const plan = planQuotes(st, market, policy, refMid);
     const perRefresh = policy.count_cancel_and_create_per_refresh ? 2 : 1;
     txs = live.length * perRefresh + Math.max(0, plan.quotes.length - live.length);
     if (!plan.quotes.length) txs = live.length; // cancel only
     st.quotes = plan.quotes.map((q) => Object.assign(q, { placed_ledger: market.ledger, placed_ripple: market.ripple_time, expires_ripple: market.ripple_time + policy.quote_expiry_seconds }));
-    st.quote_ref = market.mid;
+    st.quote_ref = refMid;
     reason = plan.reason;
   }
   const fee = txs * ctx.fee_drops / 1e6;

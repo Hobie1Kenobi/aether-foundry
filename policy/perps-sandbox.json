@@ -56,7 +56,7 @@
     "trend": { "fast": 5, "slow": 20, "deadband": 0.0005 },
     "meanrev": { "window": 20, "entry_z": 1.5, "exit_z": 0.3 },
     "carry": { "premium_threshold": 0.0002 },
-    "mm": { "half_spread": { "2": 0.004, "5": 0.003, "10": 0.002 }, "levels": 2, "requote_move": 0.001, "inventory_skew": 1.0 }
+    "mm": { "half_spread": { "2": 0.004, "5": 0.003, "10": 0.0025 }, "levels": 2, "requote_move": 0.002, "inventory_skew": 1.0 }
   },
   "_mm_guard_comments": {
     "mm_stale_price_seconds": "engine price_timestamp older than this (s) = stale feed: cancel all MM quotes, MM/other cells skip the tick (journal decision 'degraded: stale price'). Ignored if the timestamp is missing/implausible.",

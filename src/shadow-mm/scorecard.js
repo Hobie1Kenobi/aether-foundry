@@ -40,6 +40,8 @@ function score(rows, policy) {
     const series = sims.map((r) => ({ ts: r.ts, x: r.variants.find((y) => y.id === v.id) })).filter((s) => s.x);
     if (!series.length) { out.variants.push({ id: v.id, ticks: 0 }); continue; }
     const end = series[series.length - 1].x;
+    // each variant has its OWN graduation clock: days from its first journaled tick (HS08CB was added 2026-12-04)
+    const vDays = series.length > 1 ? (Date.parse(series[series.length - 1].ts) - Date.parse(series[0].ts)) / 86400000 : 0;
     let maxDd = 0;
     let peak = -Infinity;
     for (const s of series) { peak = Math.max(peak, s.x.equity_xrp); maxDd = Math.max(maxDd, peak > 0 ? ((peak - s.x.equity_xrp) / peak) * 100 : 0); }
@@ -54,14 +56,14 @@ function score(rows, policy) {
     }
     const daily = Object.values(days).map((d) => ({ day: d.day, ticks: d.ticks, pnl_xrp: +(d.close_pnl - d.open_pnl).toFixed(6), fills: d.close_fills - d.open_fills, cum_pnl_xrp: d.close_pnl, cum_edge_vs_hold_xrp: d.close_edge }));
     const reasons = [];
-    if (out.days_covered < bar.min_days) reasons.push(`needs ${bar.min_days} days of coverage, has ${out.days_covered}`);
+    if (vDays < bar.min_days) reasons.push(`needs ${bar.min_days} days of coverage, has ${+vDays.toFixed(3)}`);
     if (bar.require_positive_net_pnl_xrp && !(end.pnl_xrp > 0)) reasons.push(`net P&L ${end.pnl_xrp} XRP is not positive`);
     if (bar.require_positive_edge_vs_hold && !(end.edge_vs_hold_xrp > 0)) reasons.push(`edge vs buy-and-hold ${end.edge_vs_hold_xrp} XRP is not positive`);
     if (!(maxDd < bar.max_drawdown_pct)) reasons.push(`max drawdown ${maxDd.toFixed(3)}% is not under ${bar.max_drawdown_pct}%`);
-    out.variants.push({ id: v.id, half_spread: v.half_spread, ticks: series.length, equity_xrp: end.equity_xrp, net_pnl_xrp: end.pnl_xrp, hold_xrp: end.hold_xrp,
+    out.variants.push({ id: v.id, half_spread: v.half_spread, ref: v.ref || null, days_covered: +vDays.toFixed(3), first_ts: series[0].ts, ticks: series.length, equity_xrp: end.equity_xrp, net_pnl_xrp: end.pnl_xrp, hold_xrp: end.hold_xrp,
       edge_vs_hold_xrp: end.edge_vs_hold_xrp, realized_xrp: end.realized_xrp, unrealized_xrp: end.unrealized_xrp, fees_xrp: end.fees_xrp_total,
       fills: end.fill_count_total, fill_xrp: end.fill_xrp_total, txs: end.tx_count_total, inventory_xrp: end.inventory_xrp, max_drawdown_pct: +maxDd.toFixed(4),
-      avg_daily_pnl_xrp: daily.length ? +(end.pnl_xrp / Math.max(out.days_covered, 1 / 24)).toFixed(6) : 0, daily,
+      avg_daily_pnl_xrp: daily.length ? +(end.pnl_xrp / Math.max(vDays, 1 / 24)).toFixed(6) : 0, daily,
       bar_met: reasons.length === 0, bar_reasons: reasons });
   }
   out.warnings = [];
@@ -77,7 +79,7 @@ function render(s) {
   for (const w of s.warnings || []) L.push(`warning: ${w}`);
   for (const v of s.variants) {
     if (!v.ticks) { L.push(`${v.id}: no data yet`); continue; }
-    L.push(`${v.id} (half spread ${(v.half_spread * 10000).toFixed(0)} bps): net ${v.net_pnl_xrp.toFixed(4)} XRP | edge vs hold ${v.edge_vs_hold_xrp.toFixed(4)} | realized ${v.realized_xrp.toFixed(4)} | fees ${v.fees_xrp.toFixed(6)} | fills ${v.fills} (${v.fill_xrp.toFixed(2)} XRP) | max DD ${v.max_drawdown_pct.toFixed(3)}% | avg/day ${v.avg_daily_pnl_xrp.toFixed(4)}`);
+    L.push(`${v.id} (half spread ${(v.half_spread * 10000).toFixed(0)} bps${v.ref ? `, anchored to ${v.ref}` : ""}, own clock ${v.days_covered} d): net ${v.net_pnl_xrp.toFixed(4)} XRP | edge vs hold ${v.edge_vs_hold_xrp.toFixed(4)} | realized ${v.realized_xrp.toFixed(4)} | fees ${v.fees_xrp.toFixed(6)} | fills ${v.fills} (${v.fill_xrp.toFixed(2)} XRP) | max DD ${v.max_drawdown_pct.toFixed(3)}% | avg/day ${v.avg_daily_pnl_xrp.toFixed(4)}`);
     for (const d of v.daily) L.push(`    ${d.day} CT: ${d.pnl_xrp >= 0 ? "+" : ""}${d.pnl_xrp.toFixed(4)} XRP, ${d.fills} fills, ${d.ticks} ticks`);
     L.push(`    graduation bar: ${v.bar_met ? "MET (eligible to propose pilot; owner approval still required)" : `NOT MET -- ${v.bar_reasons.join("; ")}`}`);
   }

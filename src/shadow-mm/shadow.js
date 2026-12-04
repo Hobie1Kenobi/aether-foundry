@@ -45,6 +45,19 @@ function loadPolicy(file) {
   return p;
 }
 
+const CB_URL = "https://api.exchange.coinbase.com/products/XRP-USD/ticker";
+/** Public Coinbase XRP-USD best bid/ask: a READ-ONLY price reference (no account, no orders). Returns mid or null. */
+async function fetchCoinbaseMid(fetchFn) {
+  try {
+    const r = await (fetchFn || globalThis.fetch)(CB_URL, { signal: AbortSignal.timeout(4000), headers: { "user-agent": "aether-shadow-mm" } });
+    if (!r.ok) return null;
+    const j = await r.json();
+    const b = Number(j.bid); const a = Number(j.ask);
+    return b > 0 && a >= b ? (a + b) / 2 : null;
+  } catch (_) { return null; }
+}
+function median(xs) { const s = xs.slice().sort((x, y) => x - y); return s[Math.floor(s.length / 2)]; }
+
 function buildContext(env, options) {
   const o = options || {};
   const e = env || {};
@@ -53,7 +66,8 @@ function buildContext(env, options) {
   const stateFile = e.SHADOW_MM_STATE || path.join(OPS, "shadow-mm", "state.json");
   const killFile = e.SHADOW_MM_KILL_FILE || path.join(OPS, "SHADOW-PAUSE");
   const rpc = o.rpc || new ReadOnlyRpc({ hosts: policy.rpc_hosts, fetch: o.fetch });
-  return { policy, journal, stateFile, killFile, rpc, state: loadJson(stateFile, { variants: {} }), clock: o.clock, intervalMs: policy.interval_ms };
+  const cb = o.cb !== undefined ? o.cb : (o.rpc ? null : () => fetchCoinbaseMid());
+  return { policy, journal, stateFile, killFile, rpc, cb, state: loadJson(stateFile, { variants: {} }), clock: o.clock, intervalMs: policy.interval_ms };
 }
 
 function gapMeta(ctx, now) {
@@ -141,10 +155,23 @@ async function tick(ctx) {
     }
   }
   const obs = { asks: m.asks, bids: m.bids, amm_points: path_.points, now_ripple: m.snap.ripple_time };
+  // Coinbase anchor for variants with ref "coinbase": fair = CB mid x rolling median(DEX mid / CB mid).
+  // Until 10 basis samples exist (or if Coinbase is unreachable) such a variant quotes off the DEX mid and says so.
+  let cbMid = null; let refMid = null; let refSource = null;
+  if (policy.variants.some((v) => v.ref === "coinbase")) {
+    cbMid = ctx.cb ? await ctx.cb() : null;
+    state.cb_basis = state.cb_basis || [];
+    if (cbMid) { state.cb_basis.push(m.snap.mid / cbMid); if (state.cb_basis.length > 200) state.cb_basis.shift(); }
+    if (cbMid && state.cb_basis.length >= 10) { refMid = +(cbMid * median(state.cb_basis)).toFixed(6); refSource = "coinbase"; }
+    else refSource = cbMid ? "dex_mid (warming up basis)" : "dex_mid (coinbase unavailable)";
+  }
   const variants = [];
   for (const v of policy.variants) {
     if (!state.variants[v.id]) state.variants[v.id] = sim.newVariant(v, m.snap.mid, policy, now.toISOString());
-    variants.push(sim.stepVariant(state.variants[v.id], m.snap, obs, policy, { fee_drops: m.feeDrops }));
+    const isCb = v.ref === "coinbase";
+    const out = sim.stepVariant(state.variants[v.id], m.snap, obs, policy, { fee_drops: m.feeDrops, ref_mid: isCb ? refMid : null });
+    if (isCb) Object.assign(out, { ref_source: refSource, coinbase_mid: cbMid, anchor_mid: refMid });
+    variants.push(out);
   }
   const r6 = (x) => (x === null ? null : +x.toFixed(6));
   const row = Object.assign(base, { decision: "simulated", ledger: m.snap.ledger, rpc_host: m.host, fee_drops: m.feeDrops,

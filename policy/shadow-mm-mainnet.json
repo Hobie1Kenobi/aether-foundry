@@ -19,7 +19,8 @@
   "variants": [
     { "id": "SHADOW_MM_HS20", "half_spread": 0.002, "mirrors": "MM_10X half spread (unleveraged spot)" },
     { "id": "SHADOW_MM_HS30", "half_spread": 0.003, "mirrors": "MM_5X half spread (unleveraged spot)" },
-    { "id": "SHADOW_MM_HS40", "half_spread": 0.004, "mirrors": "MM_2X half spread (unleveraged spot)" }
+    { "id": "SHADOW_MM_HS40", "half_spread": 0.004, "mirrors": "MM_2X half spread (unleveraged spot)" },
+    { "id": "SHADOW_MM_HS08CB", "half_spread": 0.0008, "ref": "coinbase", "added": "2026-12-04 (owner approved t373s3745)", "mirrors": "alpha replay best arm: 8 bps half spread quoted around the Coinbase XRP/USD price x rolling DEX/CB basis; own 14-day clock from its first tick" }
   ],
   "graduation": {
     "min_days": 14,
