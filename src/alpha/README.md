@@ -22,3 +22,22 @@ variants get proposals only (`alpha-data/learning/proposals.json`).
 
 Runtime: `/workspace/foundry-ops/alpha-runtime/start.sh` (recorder) and `start-learner.sh` (30-min loop),
 both started by `ensure-up.sh`. Kill switch: `touch /workspace/foundry-ops/ALPHA-PAUSE`.
+
+## Bridge scanner (added 2026-12-05, t376u)
+
+`src/alpha/bridge.js` is a sibling process, mainnet READ-ONLY like the recorder. It runs the recorder engine with a custom
+sink over 10 books: the recorder's six plus GateHub EUR (Bitstamp EUR's book was 5-XRP dust, so it's left out). It
+connects to xrplcluster.com with s2.ripple.com as failover. Nothing is copied into raw/. Each validated ledger,
+`bridge-detect.js` tests four hypotheses at 25/75/250 XRP-equivalent, net of TransferRate and 12 drops:
+
+- H1 auto-bridge mispricing: direct CLOB vs XRP-bridged vs AMM vs combined, with round trips over every route pair.
+- H2 USD.BS / USD.GH / RLUSD parity via XRP and 3-leg loops.
+- H3 consumed-offer flow by leg/hour/tx type, with maker spread vs the previous mid.
+- H4 offers left stale after a Coinbase move (basis-adjusted; books with a median spread >25 bps are skipped).
+
+Survival is the number of consecutive ledgers a gap stays positive. Throttled `ripple_path_find` (1 per 15 s on its own
+s2 socket) checks the public pathfinder against the book model. Output: `alpha-data/bridge/opps-*.jsonl` (g = gap seen,
+c = gap closed with survival, s = stale event, pf = path_find), `summary.json`, `feed-status.json`; cap 300 MB.
+Start with `alpha-runtime/start-bridge.sh`; ensure-up.sh supervises it. ALPHA-PAUSE stops ledgers and path_find.
+`report.js` replays the window through the same detector and adds `bridge` to latest.json, the mistakes ledger
+(missed gaps) and the daily line.

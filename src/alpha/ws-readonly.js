@@ -10,7 +10,7 @@
 const WebSocket = require("ws");
 const { EventEmitter } = require("node:events");
 
-const READ_COMMANDS = Object.freeze(["server_info", "subscribe", "unsubscribe", "book_offers", "amm_info", "account_info", "ping", "ledger"]);
+const READ_COMMANDS = Object.freeze(["server_info", "subscribe", "unsubscribe", "book_offers", "amm_info", "account_info", "ping", "ledger", "ripple_path_find"]);
 const ALLOWED_HOSTS = Object.freeze(["xrplcluster.com", "s1.ripple.com", "s2.ripple.com", "xrpl.ws"]);
 const FORBIDDEN_PARAM = /^(secret|seed|seed_hex|passphrase|key_type|tx_blob|tx_json|private_key|offline|signers?)$/i;
 

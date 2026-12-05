@@ -32,8 +32,8 @@ const STALL_MS = 30000;
 const KILL = path.join(C.OPS, "ALPHA-PAUSE");
 const RIPPLE_EPOCH = 946684800;
 
-function pairsResolved() {
-  return C.PAIRS.map((p) => Object.assign({}, p, { baseA: C.ASSETS[p.base], quoteA: C.ASSETS[p.quote], baseKey: C.assetKey(C.ASSETS[p.base]), quoteKey: C.assetKey(C.ASSETS[p.quote]) }));
+function pairsResolved(list) {
+  return (list || C.PAIRS).map((p) => Object.assign({}, p, { baseA: C.ASSETS[p.base], quoteA: C.ASSETS[p.quote], baseKey: C.assetKey(C.ASSETS[p.base]), quoteKey: C.assetKey(C.ASSETS[p.quote]) }));
 }
 
 class Recorder {
@@ -44,7 +44,7 @@ class Recorder {
     this.dir = o.dir || path.join(C.DATA_DIR, "raw");
     this.out = o.writer || new RotatingJsonl(this.dir, { prefix: "rec", capMb: Number(process.env.ALPHA_CAP_MB || 4000) });
     this.statusFile = o.statusFile || path.join(C.DATA_DIR, "recorder-status.json");
-    this.pairs = pairsResolved();
+    this.pairs = pairsResolved(o.pairs);
     this.books = new Map(this.pairs.map((p) => [p.id, new L3Book(p)]));
     this.amm = {}; // pairId -> {acct, b, q, fee}
     this.ammByAcct = new Map();

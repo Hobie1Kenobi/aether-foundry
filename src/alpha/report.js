@@ -13,6 +13,8 @@ const { loadLedgers } = require("./replay");
 const { detectAll } = require("./detectors");
 const bt = require("./backtest");
 const L = require("./learn");
+const { readAll } = require("./store");
+const { BridgeScanner, summarizeClosed, median } = require("./bridge-detect");
 
 const REPO = path.join(__dirname, "..", "..");
 const LABEL = "mainnet READ-ONLY shadow research; simulated, no orders, not revenue";
@@ -50,6 +52,7 @@ function run(opts) {
   const snCap = bestSn ? bt.capacityCurve(led, bt.cexLeadTaker, bestSn.params, "max_size_xrp", [25, 50, 100, 250, 500, 1000]) : null;
   const arbAmm = bt.arbFromOpps(det.opps, "amm_clob", led);
   const arbLoop = bt.arbFromOpps(det.opps, "loop", led);
+  const bridge = bridgeSection(loaded, led, tr, data, now - hours * 3.6e6);
 
   // mistakes ledger (perps sandbox + shadow MM history)
   const perpsPolicy = JSON.parse(fs.readFileSync(path.join(REPO, "policy", "perps-sandbox.json"), "utf8"));
@@ -64,8 +67,10 @@ function run(opts) {
       const pnl = t.side === "bid" ? (fut - t.price) * t.size / fut : (t.price - fut) * t.size / fut;
       if (pnl < 0) btMistakes.push({ source: "alpha_replay_mm", unit: "simulated XRP", cell: "ALPHA_PAPER_MM", strategy: "passive_mm", L: t.L, loss_xrp: +(-pnl).toFixed(6), cause: "adverse_selection", evidence: { side: t.side, fill_px: t.price, mid_10_ledgers_later: fut } }); }
   }
-  const mistakes = [...pm, ...sm, ...btMistakes];
-  const msum = { perps_sandbox: L.summarize(pm), shadow_mm: L.summarize(sm), alpha_replay_mm: L.summarize(btMistakes), totals: [pm.totals, sm.totals] };
+  // Bridge-scanner misses: positive-after-fees gaps that were gone before the next ledger (a latency cost, not a loss).
+  const bridgeMissed = bridge.missed;
+  const mistakes = [...pm, ...sm, ...btMistakes, ...bridgeMissed];
+  const msum = { perps_sandbox: L.summarize(pm), shadow_mm: L.summarize(sm), alpha_replay_mm: L.summarize(btMistakes), alpha_bridge_missed: L.summarize(bridgeMissed), totals: [pm.totals, sm.totals] };
   writeJsonl(path.join(data, "mistakes", "mistakes.jsonl"), mistakes);
   writeJson(path.join(data, "mistakes", "summary.json"), Object.assign({ label: LABEL, at: new Date().toISOString() }, msum));
   writeJsonl(path.join(data, "opps", "opps-latest.jsonl"), det.opps);
@@ -89,7 +94,7 @@ function run(opts) {
   const rep = { label: LABEL, at: new Date().toISOString(), window_hours: det.summary.ledgers ? +((led[led.length - 1].rx - led[0].rx) / 3.6e6).toFixed(2) : 0,
     gaps_in_recording: loaded.gaps.length, transfer_rates: tr, detectors: det.summary,
     backtests: { passive_mm: mmRuns, passive_mm_best: bestMM, passive_mm_capacity: mmCap, passive_mm_competition_haircut: realism, cex_lead_taker: sniperRuns, cex_lead_best: bestSn, cex_lead_capacity: snCap, amm_clob_arb: arbAmm, loop_arb: arbLoop },
-    mistakes: msum, learning: learn, proposals: props };
+    bridge: Object.assign({}, bridge, { missed: undefined, missed_count: bridgeMissed.length }), mistakes: msum, learning: learn, proposals: props };
   writeJson(path.join(data, "reports", "latest.json"), rep);
   const line = dailyLine(rep);
   fs.writeFileSync(path.join(data, "reports", "daily-line.txt"), `${line}\n`);
@@ -106,7 +111,43 @@ function dailyLine(rep) {
     `AMM-CLOB gaps ${amm.n} (capturable ${amm.c}, ${amm.v.toFixed(4)} XRP);`,
     `loops ${loops.n} (capturable ${loops.c});`,
     mm ? `best paper MM ${mm.params.half_spread_bps}bps/${mm.params.ref}: ${mm.edge_vs_hold_xrp} XRP edge (${mm.per_day_pct_of_book}%/day of 1,000 XRP), DD ${mm.max_drawdown_pct}%;` : "",
-    sn ? `CEX-lead taker: ${sn.edge_vs_hold_xrp} XRP over ${sn.fills} trades.` : ""].filter(Boolean).join(" ");
+    sn ? `CEX-lead taker: ${sn.edge_vs_hold_xrp} XRP over ${sn.fills} trades.` : "",
+    bridgeLine(rep.bridge)].filter(Boolean).join(" ");
+}
+
+/** Bridge scanner section: replay of the window through bridge-detect (recorder books) + the live scanner's own output. */
+function bridgeSection(loaded, led, tr, data, sinceMs) {
+  const sc = new BridgeScanner({ pairs: PAIRS, transferRate: tr });
+  const closed = [];
+  for (const l of led) for (const r of sc.step(l)) if (r.t === "c" || r.t === "s") closed.push(r);
+  closed.push(...sc.closeAll(0, "window_end"));
+  const replay = { window_ledgers: led.length, closed: summarizeClosed(closed), h1_route_rates: sc.rateSummary(), h2_parity_vs_rlusd_bps: sc.paritySummary(), h3_flow: sc.flowSummary(), stats: sc.stats };
+  const live = { rows: 0, closed: null, pathfind: null };
+  const bdir = path.join(data, "bridge");
+  if (fs.existsSync(bdir)) {
+    const lc = []; const pf = [];
+    readAll(bdir, "opps", (r) => {
+      const ts = Date.parse(r.ts || 0) || 0;
+      if (r.t === "pf" && ts >= sinceMs) pf.push(r);
+      else if ((r.t === "c" || r.t === "s") && (r.ts ? ts >= sinceMs : true)) lc.push(r);
+      live.rows += 1;
+    });
+    live.closed = summarizeClosed(lc);
+    const okPf = pf.filter((x) => x.pf_vs_model_bps !== null);
+    live.pathfind = { calls: pf.length, median_pf_vs_model_best_bps: median(okPf.map((x) => x.pf_vs_model_bps)), median_pf_vs_direct_bps: median(okPf.filter((x) => x.pf_vs_direct_bps !== null).map((x) => x.pf_vs_direct_bps)),
+      pathfinder_missed_better_route_10bps: okPf.filter((x) => x.pf_vs_model_bps < -10).length, pathfinder_beat_model_10bps: okPf.filter((x) => x.pf_vs_model_bps > 10).length };
+    try { live.status = JSON.parse(fs.readFileSync(path.join(bdir, "summary.json"), "utf8")); live.status = { ts: live.status.ts, pid: live.status.pid, ledgers: live.status.ledgers, counts: live.status.counts, h2_parity_vs_rlusd_bps: live.status.h2_parity_vs_rlusd_bps, mb_per_hour: live.status.mb_per_hour_compressed_and_raw }; } catch (_) { /* not running */ }
+  }
+  const missed = closed.filter((r) => (r.t === "s" ? r.survival_ledgers === 0 : r.survival_ledgers <= 1)).map((r) => ({ source: "alpha_bridge_replay", unit: "simulated XRP (missed edge, not a loss)", cell: "ALPHA_BRIDGE",
+    strategy: r.h, L: r.first_L || r.L, loss_xrp: 0, missed_edge_xrp: r.t === "s" ? r.edge_xrp_250 : r.first_net_xrp, cause: "gap_gone_before_next_ledger", evidence: { key: r.key || `${r.pair}:${r.side}`, size_xrp: r.size_xrp } }));
+  return { replay, live, missed };
+}
+
+function bridgeLine(b) {
+  if (!b || !b.replay) return "";
+  const c = b.replay.closed; const f = (h) => { const x = c[h]; return x && x.events ? `${h} ${x.events} (med ${x.median_net_bps}bps, best ${x.best_net_xrp} XRP, ${x.gone_within_one_ledger_pct}% gone in 1 ledger, next-ledger ${x.capturable_next_ledger_xrp} XRP)` : `${h} 0`; };
+  const pf = b.live && b.live.pathfind && b.live.pathfind.calls ? ` path_find vs model median ${b.live.pathfind.median_pf_vs_model_best_bps}bps over ${b.live.pathfind.calls} calls.` : "";
+  return `Bridge: ${f("H1")}; ${f("H2")}; stale-vs-CB ${f("H4")}.${pf}`;
 }
 
 if (require.main === module) {
@@ -114,4 +155,4 @@ if (require.main === module) {
   if (!process.argv.includes("--quiet")) process.stdout.write(`${dailyLine(rep)}\n`);
 }
 
-module.exports = { run, dailyLine, PAIRS };
+module.exports = { run, dailyLine, bridgeSection, bridgeLine, PAIRS };
