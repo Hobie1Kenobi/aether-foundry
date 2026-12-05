@@ -91,8 +91,9 @@ function run(opts) {
   const props = L.proposals(msum.perps_sandbox, msum.shadow_mm, pr, sr, mmRuns);
   writeJson(path.join(data, "learning", "proposals.json"), { label: "PROPOSALS ONLY - not applied", at: new Date().toISOString(), proposals: props });
 
+  const feed = cexFeedHealth(led, path.join(data, "recorder-status.json"));
   const rep = { label: LABEL, at: new Date().toISOString(), window_hours: det.summary.ledgers ? +((led[led.length - 1].rx - led[0].rx) / 3.6e6).toFixed(2) : 0,
-    gaps_in_recording: loaded.gaps.length, transfer_rates: tr, detectors: det.summary,
+    gaps_in_recording: loaded.gaps.length, transfer_rates: tr, cex_feed: feed, detectors: det.summary,
     backtests: { passive_mm: mmRuns, passive_mm_best: bestMM, passive_mm_capacity: mmCap, passive_mm_competition_haircut: realism, cex_lead_taker: sniperRuns, cex_lead_best: bestSn, cex_lead_capacity: snCap, amm_clob_arb: arbAmm, loop_arb: arbLoop },
     bridge: Object.assign({}, bridge, { missed: undefined, missed_count: bridgeMissed.length }), mistakes: msum, learning: learn, proposals: props };
   writeJson(path.join(data, "reports", "latest.json"), rep);
@@ -112,7 +113,31 @@ function dailyLine(rep) {
     `loops ${loops.n} (capturable ${loops.c});`,
     mm ? `best paper MM ${mm.params.half_spread_bps}bps/${mm.params.ref}: ${mm.edge_vs_hold_xrp} XRP edge (${mm.per_day_pct_of_book}%/day of 1,000 XRP), DD ${mm.max_drawdown_pct}%;` : "",
     sn ? `CEX-lead taker: ${sn.edge_vs_hold_xrp} XRP over ${sn.fills} trades.` : "",
-    bridgeLine(rep.bridge)].filter(Boolean).join(" ");
+    bridgeLine(rep.bridge),
+    feedLine(rep.cex_feed)].filter(Boolean).join(" ");
+}
+
+/** Coinbase/Kraken reference-feed health over the recorded window + live recorder-status if present. */
+function cexFeedHealth(ledgers, statusFile) {
+  let stale = 0, n = 0, maxAge = 0, stalls = 0, rec = 0, fallback = 0, withH = 0;
+  for (const l of ledgers) {
+    const c = l.cex || {};
+    if (c.cbw && c.cbw[2] != null) { n += 1; if (c.cbw[2] > 15000) stale += 1; if (c.cbw[2] > maxAge) maxAge = c.cbw[2]; }
+    if (c.h) { withH += 1; if (c.h.stall > stalls) stalls = c.h.stall; if (c.h.rec > rec) rec = c.h.rec; if (c.h.src && c.h.src !== "ws") fallback += 1; }
+  }
+  const live = {};
+  try { const st = JSON.parse(fs.readFileSync(statusFile, "utf8")); if (st.cex && typeof st.cex === "object" && !Array.isArray(st.cex)) Object.assign(live, st.cex); } catch (_) { /* recorder not up */ }
+  return {
+    ledgers_with_cbw: n, cbw_stale_over_15s: stale, cbw_stale_over_15s_pct: n ? +(100 * stale / n).toFixed(1) : null,
+    max_cbw_age_s: +((maxAge / 1000).toFixed(1)), silent_stalls: stalls, reconnects: rec,
+    ledgers_using_rest_or_kraken_fallback: fallback, ledgers_with_health: withH, live,
+  };
+}
+function feedLine(f) {
+  if (!f) return "";
+  const maxH = f.max_cbw_age_s >= 3600 ? `${(f.max_cbw_age_s / 3600).toFixed(1)}h` : `${f.max_cbw_age_s}s`;
+  const live = f.live && f.live.age_ms != null ? ` live source ${f.live.source || "n/a"} age ${Math.round(f.live.age_ms)}ms idle ${f.live.ws_idle_ms == null ? "n/a" : Math.round(f.live.ws_idle_ms)}ms stalls ${f.live.silent_stalls || 0}.` : "";
+  return `Coinbase WS stale ${f.cbw_stale_over_15s_pct == null ? "n/a" : f.cbw_stale_over_15s_pct}% of ledgers (max age ${maxH}, ${f.silent_stalls} silent stall(s) after the watchdog landed).${live}`;
 }
 
 /** Bridge scanner section: replay of the window through bridge-detect (recorder books) + the live scanner's own output. */
@@ -155,4 +180,4 @@ if (require.main === module) {
   if (!process.argv.includes("--quiet")) process.stdout.write(`${dailyLine(rep)}\n`);
 }
 
-module.exports = { run, dailyLine, bridgeSection, bridgeLine, PAIRS };
+module.exports = { run, dailyLine, bridgeSection, bridgeLine, cexFeedHealth, feedLine, PAIRS };

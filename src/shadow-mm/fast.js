@@ -6,9 +6,9 @@
  * Owner-approved t374u: this variant re-quotes on every validated ledger (~3-5 s), not every 90 s,
  * so it can follow the ~1-ledger Coinbase lead. HS20/HS30/HS40 stay on the 90 s loop in shadow.js.
  * Fills use the L3 model in fill-l3.js (queue position, partial fills, landing-ledger half-weight).
- * Coinbase XRP-USD comes from the public websocket ticker, with REST fallback every ~1.5 s.
+ * Coinbase XRP-USD comes from the shared cex-feed (ticker + heartbeat, stall watchdog, REST fallback).
  * If the Coinbase price is older than 5 s, or the DEX/Coinbase gap is past the dislocation limit,
- * quotes are pulled rather than quoted blind. SHADOW-PAUSE stops this loop too.
+ * quotes are pulled rather than quoted blind (idle time is journaled). SHADOW-PAUSE stops this loop too.
  *
  * No keys, no signing, no submits. The only XRPL client is src/alpha/ws-readonly.js (network_id 0).
  * Compact hourly-rotated journal under foundry-ops/shadow-mm/hs08cb/ (gzip + size cap).
@@ -18,8 +18,8 @@
 
 const fs = require("node:fs");
 const path = require("node:path");
-const WebSocket = require("ws");
 const { ReadOnlyWs } = require("../alpha/ws-readonly");
+const { startCoinbase } = require("../alpha/cex-feed");
 const { L3Book, parseOfferEvents, parseAmmBalances, sig } = require("../alpha/book");
 const { RotatingJsonl } = require("../alpha/store");
 const C = require("../alpha/config");
@@ -30,9 +30,6 @@ const ID = "SHADOW_MM_HS08CB";
 const PAIR_ID = "XRP/RLUSD";
 const LABEL = "mainnet shadow, simulated, no orders, not revenue";
 const OPS = "/workspace/foundry-ops";
-const CB_WS = "wss://ws-feed.exchange.coinbase.com";
-const CB_REST = "https://api.exchange.coinbase.com/products/XRP-USD/ticker";
-
 function loadJson(file, fallback) { try { return JSON.parse(fs.readFileSync(file, "utf8")); } catch (_) { return fallback; } }
 function saveJson(file, obj) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -46,45 +43,7 @@ function pairSpec(policy) {
   return { id: PAIR_ID, base: "XRP", quote: "RLUSD", baseA, quoteA, baseKey: "XRP", quoteKey: C.assetKey(q) };
 }
 
-/** Public Coinbase XRP-USD mid. Websocket first; REST fallback. Read-only, no account. */
-function startCoinbase(opts) {
-  const o = opts || {};
-  const restMs = o.restMs || 1500;
-  const state = { mid: null, at: 0, source: null, stopped: false };
-  let ws;
-  const apply = (bid, ask, source) => {
-    if (!(bid > 0) || !(ask >= bid)) return;
-    state.mid = (bid + ask) / 2; state.at = Date.now(); state.source = source;
-  };
-  const openWs = () => {
-    if (state.stopped) return;
-    try { ws = o.WebSocket ? new o.WebSocket(CB_WS) : new WebSocket(CB_WS, { handshakeTimeout: 10000 }); }
-    catch (_) { setTimeout(openWs, 8000); return; }
-    ws.on("open", () => { try { ws.send(JSON.stringify({ type: "subscribe", product_ids: ["XRP-USD"], channels: ["ticker"] })); } catch (_) { /* ignore */ } });
-    ws.on("message", (buf) => {
-      let j; try { j = JSON.parse(buf); } catch (_) { return; }
-      if (j.type === "ticker" && j.best_bid) apply(Number(j.best_bid), Number(j.best_ask), "ws");
-    });
-    ws.on("close", () => { if (!state.stopped) setTimeout(openWs, 4000); });
-    ws.on("error", () => { try { ws.terminate(); } catch (_) { /* ignore */ } });
-  };
-  const rest = async () => {
-    if (state.stopped) return;
-    if (state.at && Date.now() - state.at < restMs) return;
-    try {
-      const r = await (o.fetch || globalThis.fetch)(CB_REST, { signal: AbortSignal.timeout(4000), headers: { "user-agent": "aether-shadow-mm" } });
-      if (!r.ok) return;
-      const j = await r.json();
-      apply(Number(j.bid), Number(j.ask), state.source === "ws" && Date.now() - state.at < restMs ? "ws" : "rest");
-    } catch (_) { /* reference only */ }
-  };
-  if (!o.offline) { openWs(); const t = setInterval(rest, restMs); if (t.unref) t.unref(); state._timer = t; rest(); }
-  return {
-    quote() { return { mid: state.mid, age_ms: state.mid ? Date.now() - state.at : null, source: state.source }; },
-    apply, // tests
-    stop() { state.stopped = true; try { ws && ws.terminate(); } catch (_) { /* ignore */ } if (state._timer) clearInterval(state._timer); },
-  };
-}
+/** Public Coinbase XRP-USD mid (shared cex-feed: heartbeat + stall watchdog + REST fallback). */
 
 function cfgOf(policy, env) {
   const c = Object.assign({
@@ -185,7 +144,7 @@ function stepLedger(state, input, policy, cfg) {
   if (gap) {
     cancelLive(); decision = "gap"; reason = "ledger gap: quotes cancelled (missed fills unobservable)"; state.pulled = false; st.quote_ref = null;
   } else if (stale) {
-    cancelLive(); decision = "pulled"; reason = `coinbase stale or missing (age_ms=${age === null ? "n/a" : age})`; state.pulled = true;
+    cancelLive(); decision = "pulled"; reason = `coinbase stale or missing (age_ms=${age === null ? "n/a" : age}${cb.ws_idle_ms != null ? `, ws_idle_ms=${Math.round(cb.ws_idle_ms)}` : ""})`; state.pulled = true;
   } else if (dislocated) {
     cancelLive(); decision = "pulled"; reason = `dislocation ${(disloc * 100).toFixed(3)}% > ${(pullLim * 100).toFixed(2)}%`; state.pulled = true;
   } else {
@@ -238,6 +197,7 @@ function compact(st, mk, fills, input, ref) {
     out.anc = ref.anchor ? +ref.anchor.toFixed(6) : null;
     out.ref = ref.refSource;
     out.dis = ref.disloc !== undefined ? +ref.disloc.toFixed(5) : null;
+    if (ref.cb && ref.cb.ws_idle_ms != null) out.ws_idle = Math.round(ref.cb.ws_idle_ms);
   }
   if (input && input.cb && input.cb.source) out.src = input.cb.source;
   return out;
@@ -304,7 +264,9 @@ function startFast(opts) {
   const writeStatus = () => {
     const q = cex.quote();
     const s = { ts: new Date().toISOString(), label: LABEL, id: ID, cadence: "per_validated_ledger", last_ledger: state.last_ledger,
-      host: state.host, paused: fs.existsSync(killFile), equity_xrp: state.variant && state.variant.xrp, cb_age_ms: q.age_ms, cb_source: q.source,
+      host: state.host, paused: fs.existsSync(killFile), equity_xrp: state.variant && state.variant.xrp,
+      cb_age_ms: q.age_ms, cb_source: q.source, cb_fallback: !!q.fallback, ws_idle_ms: q.ws_idle_ms, ws_connected: q.ws_connected,
+      cex_health: typeof cex.health === "function" ? cex.health() : undefined,
       clock_note: state.clock_note };
     try { fs.writeFileSync(`${cfg.state_file.replace(/state\.json$/, "status.json")}.tmp`, JSON.stringify(s, null, 1));
       fs.renameSync(`${cfg.state_file.replace(/state\.json$/, "status.json")}.tmp`, cfg.state_file.replace(/state\.json$/, "status.json")); } catch (_) { /* ignore */ }

@@ -79,6 +79,10 @@ test("stepLedger: stale Coinbase or a dislocation past the limit pulls quotes; S
   assert.equal((paused.q || []).length, 0);
   const gapped = stepLedger(st(1.0), input({ L: 200, gap: true, cb: { mid: 1.0, age_ms: 20, source: "ws" } }), POLICY, cfg);
   assert.equal(gapped.d, "gap");
+  const idle = stepLedger(st(1.0), input({ L: 201, cb: { mid: 1.0, age_ms: 8000, source: "rest", ws_idle_ms: 12000 } }), POLICY, cfg);
+  assert.equal(idle.d, "pulled");
+  assert.match(idle.reason, /ws_idle_ms=12000/);
+  assert.equal(idle.ws_idle, 12000);
 });
 
 test("stepLedger: a through-price fill on the landing ledger is journaled and updates equity", () => {

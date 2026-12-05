@@ -41,3 +41,13 @@ c = gap closed with survival, s = stale event, pf = path_find), `summary.json`, 
 Start with `alpha-runtime/start-bridge.sh`; ensure-up.sh supervises it. ALPHA-PAUSE stops ledgers and path_find.
 `report.js` replays the window through the same detector and adds `bridge` to latest.json, the mistakes ledger
 (missed gaps) and the daily line.
+
+## Coinbase reference feed (hardened 2026-12-05, t376s3777)
+
+`src/alpha/cex-feed.js` is the shared public XRP-USD feed used by the recorder and SHADOW_MM_HS08CB.
+It subscribes to Coinbase `ticker` and `heartbeat`, force-reconnects after 8 s of silence (or 20 s
+without a ticker), and falls back to Coinbase REST and Kraken, flagged as `source=rest|kraken` with
+`ws_idle_ms` in health counters. Root cause of the 2026-12-04 13:36 CT stall: the old socket stayed
+open with no close event after a ~52 s event-loop hiccup, and nothing watched for a silent stall, so
+`cbw` froze at 0.7798/0.7799 for 26+ hours while REST/Kraken stayed fresh. `cexMid` already ignored
+`cbw` older than 15 s; the watchdog is what actually brings the websocket back.

@@ -20,7 +20,7 @@ const C = require("./config");
 const { ReadOnlyWs } = require("./ws-readonly");
 const { L3Book, parseOfferEvents, parseAmmBalances, sig } = require("./book");
 const { RotatingJsonl } = require("./store");
-const WebSocket = require("ws");
+const { startCexFeed } = require("./cex-feed");
 
 const LEVELS = Number(process.env.ALPHA_LEVELS || 30);
 const RESYNC_EVERY_LEDGER = 3; // one pair re-snapshotted every 3 ledgers (rotating; public servers rate-limit)
@@ -192,8 +192,7 @@ class Recorder {
   onLedger(m) {
     this.lastLedgerAt = Date.now();
     // CEX reference as of the moment this ledger close reached us (not the later flush).
-    const at = Date.now(); m.__cex = {};
-    for (const [k, v] of Object.entries(this.cex)) m.__cex[k] = [v.bid, v.ask, at - v.at];
+    m.__cex = this.cexFeed ? this.cexFeed.snapshot() : {};
     setTimeout(() => { try { this.flushLedger(m); } catch (e) { this.stats.errors += 1; this.log(`flush err ${e.message}`); } }, FLUSH_DELAY_MS);
   }
 
@@ -231,36 +230,26 @@ class Recorder {
   writeStatus() {
     const s = Object.assign({}, this.stats, { ts: new Date().toISOString(), host: this.host, last_ledger: this.lastLedger, paused: !!this.paused,
       label: "mainnet READ-ONLY recorder; no keys, no orders", offers: Object.fromEntries([...this.books].map(([id, b]) => [id, b.offers.size])),
-      amm: Object.fromEntries(Object.entries(this.amm).map(([k, v]) => [k, v ? v.acct : null])), cex: Object.keys(this.cex) });
+      amm: Object.fromEntries(Object.entries(this.amm).map(([k, v]) => [k, v ? v.acct : null])),
+      cex: this.cexFeed ? this.cexFeed.health() : Object.keys(this.cex) });
     try { fs.writeFileSync(`${this.statusFile}.tmp`, JSON.stringify(s, null, 1)); fs.renameSync(`${this.statusFile}.tmp`, this.statusFile); } catch (_) { /* ignore */ }
   }
 
-  async pollCex() {
-    const get = async (url) => { const r = await fetch(url, { signal: AbortSignal.timeout(4000), headers: { "user-agent": "aether-alpha-recorder" } }); if (!r.ok) throw new Error(String(r.status)); return r.json(); };
-    try { const j = await get("https://api.exchange.coinbase.com/products/XRP-USD/ticker"); this.cex.cb = { bid: Number(j.bid), ask: Number(j.ask), at: Date.now() }; } catch (_) { /* reference only */ }
-    try { const j = await get("https://api.kraken.com/0/public/Ticker?pair=XRPUSD"); const x = j.result && j.result.XXRPZUSD; if (x) this.cex.kr = { bid: Number(x.b[0]), ask: Number(x.a[0]), at: Date.now() }; } catch (_) { /* reference only */ }
-  }
-
-  /** Coinbase public XRP-USD ticker over WebSocket (reference only; no account, no orders). */
+  /** Coinbase public XRP-USD (ticker+heartbeat) + REST/Kraken fallback. No account, no orders. */
   startCexWs() {
-    let ws;
-    const open = () => {
-      try { ws = new WebSocket("wss://ws-feed.exchange.coinbase.com", { handshakeTimeout: 10000 }); } catch (_) { return setTimeout(open, 15000); }
-      ws.on("open", () => ws.send(JSON.stringify({ type: "subscribe", product_ids: ["XRP-USD"], channels: ["ticker"] })));
-      ws.on("message", (buf) => { let j; try { j = JSON.parse(buf); } catch (_) { return; } if (j.type === "ticker" && j.best_bid) this.cex.cbw = { bid: Number(j.best_bid), ask: Number(j.best_ask), at: Date.now() }; });
-      ws.on("close", () => setTimeout(open, 5000));
-      ws.on("error", () => { try { ws.terminate(); } catch (_) { /* ignore */ } });
-    };
-    open();
+    if (this.cexFeed) return this.cexFeed;
+    this.cexFeed = startCexFeed({
+      kraken: true, restMs: CEX_EVERY_MS, userAgent: "aether-alpha-recorder",
+      log: (s) => this.log(s),
+    });
+    return this.cexFeed;
   }
 
   async run() {
     this.startCexWs();
     let stopped = false;
-    process.on("SIGTERM", () => { stopped = true; this.out.close(); process.exit(0); });
-    process.on("SIGINT", () => { stopped = true; this.out.close(); process.exit(0); });
-    const cexTimer = setInterval(() => { if (!this.paused) this.pollCex().catch(() => {}); }, CEX_EVERY_MS);
-    cexTimer.unref();
+    process.on("SIGTERM", () => { stopped = true; try { this.cexFeed && this.cexFeed.stop(); } catch (_) { /* ignore */ } this.out.close(); process.exit(0); });
+    process.on("SIGINT", () => { stopped = true; try { this.cexFeed && this.cexFeed.stop(); } catch (_) { /* ignore */ } this.out.close(); process.exit(0); });
     while (!stopped) {
       try {
         await this.connect();
