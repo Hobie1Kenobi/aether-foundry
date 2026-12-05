@@ -105,11 +105,13 @@ function buildScorecard(policy, journalRows, engineEvents, fromMs, toMs, opts) {
   const tickTimes = [];
   const refusedTimes = [];
   const injections = [];
+  const transfers = [];
   const haircut = Number((policy.caps && policy.caps.collateral_haircut) || 0.9);
   for (const row of journalRows) {
     const t = Date.parse(row.ts);
     if (!(t >= fromMs && t <= toMs)) continue;
     if (row.event === "capital_injection") { if (cells[row.cell]) injections.push(row); continue; }
+    if (row.event === "transfer") { if (cells[row.from_cell] || cells[row.to_cell]) transfers.push(row); continue; } // cell-to-cell: not profit, not a tick
     if (row.cell) tickTimes.push(t);
     else if (/^(refused|degraded)/.test(String(row.decision || ""))) refusedTimes.push(t);
     const c = row.cell && cells[row.cell];
@@ -189,6 +191,7 @@ function buildScorecard(policy, journalRows, engineEvents, fromMs, toMs, opts) {
     ranking: { by_profit_after_fees: byProfit.map((c) => c.cell), by_worst_drawdown: byDd.map((c) => c.cell) },
     strategies: Object.values(strategies).sort((a, b) => b.profit_after_fees - a.profit_after_fees),
     gaps: gapStats(tickTimes, fromMs, toMs, interval, refusedTimes),
+    transfers: transfers.map((r) => ({ ts: r.ts, key: r.key, from: r.from_cell, to: r.to_cell, xrp: r.xrp, collateral_value: r.collateral_value, mark: r.mark, note: r.note || "cell-to-cell transfer, not profit" })),
     capital_injections: injections.map((r) => ({ ts: r.ts, cell: r.cell, xrp: r.xrp, tx: r.tx_hash, note: r.note || "capital injection, not profit" })),
     proposed_reallocation: proposeReallocation(out, Object.assign({ depositCap: policy.caps && policy.caps.max_deposit_xrp_per_cell }, options.realloc || {})),
   };
@@ -218,6 +221,10 @@ function toMarkdown(card) {
   if (card.capital_injections && card.capital_injections.length) {
     L.push("", "## Capital injections (faucet test XRP; not profit, not revenue)", "");
     for (const j of card.capital_injections) L.push(`- ${j.ts.slice(0, 16)}Z ${j.cell}: +${j.xrp} test XRP collateral (${String(j.tx || "").slice(0, 10)}…)`);
+  }
+  if (card.transfers && card.transfers.length) {
+    L.push("", "## Cell-to-cell transfers (not profit, not loss)", "");
+    for (const j of card.transfers) L.push(`- ${j.ts.slice(0, 16)}Z ${j.from} → ${j.to}: ${j.xrp} test XRP collateral (equity value ${Number(j.collateral_value).toFixed(2)} at mark ${j.mark}; \`${String(j.key || "").slice(0, 24)}\`)`);
   }
   const r = card.proposed_reallocation;
   L.push("", "## Proposed reallocation (proposal only — no funds moved)", "",

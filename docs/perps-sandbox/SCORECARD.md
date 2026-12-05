@@ -51,3 +51,4 @@ target, every order with fills, decision, `sandbox: true`. No seeds or keys are 
 ## Snapshot
 
 _First live ticks are recorded in the PR description; daily cards are generated on the box._
+- Cell-to-cell transfers (`npm run perps:transfer`, owner-approved only): a journal `transfer` event, never PnL and never a capital injection; the scorecard shows them in their own section and nets the collateral change out of profit and drawdown. Guards: no PERP-PAUSE, neither cell paused, donor keeps >= 25 XRP, destination <= 50 XRP, idempotency key, all-or-nothing. Engine/escrow bookkeeping only (no on-ledger tx).

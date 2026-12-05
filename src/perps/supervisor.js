@@ -21,6 +21,7 @@ const path = require("node:path");
 const { PerpClient, identityFromSeed, xrplNetworkId } = require("./client");
 const risk = require("./risk");
 const scorer = require("./scorer");
+const transfers = require("./transfer");
 const STRATEGIES = {
   trend: require("./strategies/trend"),
   meanrev: require("./strategies/meanrev"),
@@ -126,6 +127,9 @@ async function cellTick(ctx, cell, market, killed) {
   row.orders = [];
   if (acct.xrp > policy.caps.max_deposit_xrp_per_cell) { row.decision = "over_deposit_cap"; return row; }
   if (!(acct.equity > 0) && acct.positions.length === 0) { row.decision = "unfunded"; return row; }
+  // A cell-to-cell collateral transfer moves equity between cells without being PnL: shift this cell's lifetime peak
+  // in the same tick that first sees the new collateral balance (see transfer.js), before the peak/drawdown math.
+  transfers.applyTransferPeak(ctx, cell.id, acct, market.mark_raw !== undefined ? market.mark_raw : market.mark, st, row);
   if (acct.equity > st.peak) st.peak = acct.equity;
   row.peak = st.peak;
   row.drawdown = +risk.drawdown(st.peak, acct.equity).toFixed(4);

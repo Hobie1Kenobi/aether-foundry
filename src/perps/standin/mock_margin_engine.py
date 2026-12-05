@@ -41,13 +41,18 @@ STATE_FILE = os.environ.get("MOCK_STATE_FILE", "/workspace/perp-sandbox/state/mo
 EVENT_LOG = os.environ.get("MOCK_EVENT_LOG", "/workspace/perp-sandbox/state/mock_engine_events.jsonl")
 LISTEN = os.environ.get("MOCK_LISTEN", "127.0.0.1:9188")
 RIPPLE_EPOCH = 946684800
+# Cell-to-cell collateral transfer hard limits (engine-side, authoritative; callers may only be stricter).
+TRANSFER_DONOR_FLOOR = Decimal("25")   # source keeps at least this much XRP collateral
+TRANSFER_DEST_CAP = Decimal("50")      # destination stays at or under this much XRP collateral
+TRANSFER_MAX_XRP = Decimal("10")       # one transfer moves at most this much
+TRANSFER_KEEP = 500                    # idempotency records kept in state
 
 LOCK = threading.RLock()
 S = {
     "users": {}, "positions": {}, "next_pos_id": 1, "mark": "0", "index": "0",
     "price_ts": 0, "premium_sum": "0", "premium_n": 0, "funding_interval_start": 0,
     "insurance_fund": "0", "fees_collected": "0", "seen_deposits": [], "watermark": 0,
-    "shock": {"pct": "0", "until": 0},
+    "shock": {"pct": "0", "until": 0}, "transfers": [],
 }
 
 def D(x): return Decimal(str(x))
@@ -257,6 +262,56 @@ def h_deposit(b, asset):
     log_event("deposit", user_id=uid, asset=asset, amount=f8(amt), tx=tx, ledger=led)
     return {"status": "success", "credited_user_id": uid}
 
+def _transfer_view(r):
+    return {k: r[k] for k in ("key", "from_user", "to_user", "xrp", "mark", "collateral_value", "label", "ts", "before", "after")}
+
+def h_transfer(b):
+    """Move native-XRP collateral from one cell's engine balance to another's. Pure engine/escrow
+    bookkeeping: the escrow holds both claims, so nothing moves on-ledger. Not PnL, not a deposit.
+    All guards run under the engine lock; the debit and credit are applied together or not at all."""
+    key = str(b.get("idempotency_key") or "")
+    if not (8 <= len(key) <= 128) or any(ch not in "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._:-" for ch in key):
+        raise Refuse(-80, "idempotency_key required (8-128 chars of A-Za-z0-9._:-)")
+    src, dst = str(b.get("from_user") or ""), str(b.get("to_user") or "")
+    try:
+        amt = D(str(b.get("xrp_amount")))
+    except Exception:
+        raise Refuse(-81, "xrp_amount must be a decimal string")
+    if not amt.is_finite() or amt <= 0: raise Refuse(-81, "xrp_amount must be positive")
+    if amt != amt.quantize(Decimal("0.000001")): raise Refuse(-81, "xrp_amount has more than 6 decimals")
+    if amt > TRANSFER_MAX_XRP: raise Refuse(-82, f"xrp_amount above the {TRANSFER_MAX_XRP} XRP per-transfer cap")
+    prior = next((r for r in S.setdefault("transfers", []) if r["key"] == key), None)
+    if prior is not None:
+        if prior["from_user"] != src or prior["to_user"] != dst or D(prior["xrp"]) != amt:
+            raise Refuse(-83, "idempotency_key already used for a different transfer")
+        return {"status": "success", "replay": True, "applied": False, "transfer": _transfer_view(prior)}
+    if src == dst: raise Refuse(-84, "source and destination are the same account")
+    us, ud = user(src), user(dst)
+    if us is None or ud is None: raise Refuse(-85, "unknown source or destination account")
+    m = mark()
+    if m <= 0: raise Refuse(-86, "no mark price; refusing to value collateral")
+    floor = max(TRANSFER_DONOR_FLOOR, D(b.get("donor_floor", 0) or 0))
+    cap = min(TRANSFER_DEST_CAP, D(b.get("dest_cap", TRANSFER_DEST_CAP) or TRANSFER_DEST_CAP))
+    if D(us["xrp_balance"]) - amt < floor: raise Refuse(-87, f"source would drop below the {floor} XRP donor floor")
+    if D(ud["xrp_balance"]) + amt > cap: raise Refuse(-88, f"destination would exceed the {cap} XRP per-cell cap")
+    before = {"from": {"xrp": f8(us["xrp_balance"]), "equity": f8(account(src)["equity"])},
+              "to": {"xrp": f8(ud["xrp_balance"]), "equity": f8(account(dst)["equity"])}}
+    value = amt * m * HAIRCUT
+    a = account(src)
+    eq_after = a["equity"] - value
+    if a["pos"] and (eq_after - a["used"] < 0 or eq_after <= a["maint"]):
+        raise Refuse(-89, "source would not keep enough free margin for its open position")
+    charge(us, "xrp_balance", -amt); charge(ud, "xrp_balance", amt)
+    after = {"from": {"xrp": f8(us["xrp_balance"]), "equity": f8(account(src)["equity"])},
+             "to": {"xrp": f8(ud["xrp_balance"]), "equity": f8(account(dst)["equity"])}}
+    rec = {"key": key, "from_user": src, "to_user": dst, "xrp": f8(amt), "mark": f8(m), "collateral_value": f8(value),
+           "label": str(b.get("label") or "cell transfer (not PnL)")[:200], "ts": int(time.time()), "before": before, "after": after}
+    S["transfers"].append(rec)
+    if len(S["transfers"]) > TRANSFER_KEEP: del S["transfers"][:len(S["transfers"]) - TRANSFER_KEEP]
+    log_event("transfer", key=key, from_user=src, to_user=dst, xrp=f8(amt), mark=f8(m), collateral_value=f8(value), label=rec["label"])
+    save()
+    return {"status": "success", "replay": False, "applied": True, "transfer": _transfer_view(rec)}
+
 def save():
     os.makedirs(os.path.dirname(STATE_FILE), exist_ok=True)
     tmp = STATE_FILE + ".tmp"
@@ -315,12 +370,17 @@ class H(BaseHTTPRequestHandler):
                 # the real enclave's unknown-route fallback: tells the orchestrator there is no
                 # replicated log on this build -> legacy single-node mode
                 return {"status": "error", "message": "Not found"}
+            if path == "/v1/mock/transfer":
+                k = q.get("key", [""])[0]
+                r = next((r for r in S.get("transfers", []) if r["key"] == k), None)
+                return {"status": "success", "found": r is not None, "transfer": _transfer_view(r) if r else None}
             if path == "/v1/mock/summary":
                 return {"status": "success", "mark": S["mark"], "index": S["index"], "insurance_fund": S["insurance_fund"],
                         "fees_collected": S["fees_collected"], "operator_capital_xrp": S.get("operator_capital_xrp", "0"),
                         "operator_capital_log": S.get("operator_capital_log", []), "open_positions": len(S["positions"]),
                         "users": {k: bal_payload(k) for k in S["users"]}, "shock": S["shock"]}
             return None
+        if path == "/v1/mock/transfer": return h_transfer(b)
         if path == "/v1/perp/deposit-xrp": return h_deposit(b, "xrp")
         if path == "/v1/perp/deposit": return h_deposit(b, "margin")
         if path == "/v1/perp/position/open": return h_open(b)

@@ -23,3 +23,11 @@ See `docs/perps-sandbox/SCORECARD.md`. Run on the box via `/workspace/foundry-op
   top-ups) are valued at deposit XRP x mark x `caps.collateral_haircut` and excluded from profit, drawdown and the
   nightly scorer/bandit return; `event: "capital_injection"` journal rows are listed separately. Label: "sandbox, test XRP, house practice, not revenue".
 - `standin/mock_margin_engine.py` — Aether-authored stand-in for the SGX margin engine (tests + box sandbox).
+- `transfer.js` — cell-to-cell collateral TRANSFER (`npm run perps:transfer -- --from MM_10X --to MM_5X --xrp 5 --key <key> [--apply]`;
+  plan-only without `--apply`). Calls the stand-in engine's `POST /v1/mock/transfer` (debit + credit together, idempotency key,
+  donor floor 25, destination cap 50, positive amount <= 10 with <= 6 decimals; the engine re-checks every limit under its lock),
+  appends one journal `transfer` event (no `cell` field; not PnL, not `capital_injection`), and records a pending peak shift in
+  `state/transfers-pending.json`. The supervisor shifts the source's lifetime peak down and the destination's up by the collateral's
+  equity value (xrp x mark x haircut) in the tick that first sees the new balance, once (`state.transfers_applied`). Settlement is
+  engine/escrow bookkeeping only: all cells' collateral sits in the one sandbox escrow, so nothing moves on-ledger and nothing is signed
+  (no seeds, no W0). The scorecard lists transfers separately and nets the collateral change out of profit like any deposit/withdrawal.
