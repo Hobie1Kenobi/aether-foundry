@@ -142,6 +142,16 @@ test("runner: winner changes logged, snapshots written, verify round simulates t
   assert.ok(fs.existsSync(path.join(dir, "calibration.json")));
   fs.writeFileSync(kill, "1"); const n = rr.counts.led; rr.onLed(world(4)); assert.strictEqual(rr.counts.led, n); assert.strictEqual(await rr.verifyOnce(), null);
   const st = rr.status(); assert.ok(st.counts.rv === 1 && st.combos > 40);
+  // tel* on every candidate -> the borrowed source account is swapped out
+  fs.unlinkSync(kill);
+  const telRpc = { host: "s2.ripple.com", calls: 0, errors: 0, rotate() {}, async call(m, p) { S.assertSafe(m, p);
+    if (m === "simulate") return { engine_result: "telCAN_NOT_QUEUE", meta: {} };
+    if (m === "book_offers") return { offers: [{ Account: "rNEW", owner_funds: "1000000" }] };
+    if (m === "account_offers") return { offers: [] };
+    return {}; } };
+  rr.rpc = telRpc; rr.out = { write() {}, close() {} }; rr.recentChanges = ["USD_BS>USD_GH|75"];
+  await rr.verifyOnce();
+  assert.strictEqual(rr.ctx.src.USD_BS, "rNEW"); assert.ok(rr.bad.has("rS")); assert.strictEqual(rr.counts.acct_swaps, 1);
 });
 
 test("directflow: consumption on an IOU/IOU book priced vs bridged fair, naive flag, owner earnings and be-the-offer backtest", () => {

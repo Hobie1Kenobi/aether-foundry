@@ -82,7 +82,8 @@ class RouterRunner {
     this.busy = true;
     const c = this.nextCombo();
     try {
-      if (!this.ctx || Date.now() - this.ctxAt > this.ctxEveryMs) { this.ctx = await require("../simulate").discover(this.rpc, (s) => this.log(`router discover ${s}`)); this.ctxAt = Date.now(); }
+      if (!this.ctx || Date.now() - this.ctxAt > this.ctxEveryMs) { this.ctx = await require("../simulate").discover(this.rpc, (s) => this.log(`router discover ${s}`)); this.ctxAt = Date.now();
+        for (const side of ["src", "dst"]) for (const [k, a] of Object.entries(this.ctx[side])) if (this.bad && this.bad.has(a)) delete this.ctx[side][k]; }
       const r = this.lastRank[this.combosKey(c)]; if (!r) return null;
       const seen = new Set(); const cands = [];
       for (const x of r._routes) { const cl = txClass(x.kind); if (seen.has(cl)) continue; seen.add(cl); cands.push(x); if (cands.length >= 3) break; }
@@ -99,6 +100,9 @@ class RouterRunner {
         }
         sims.push({ kind: x.kind, ok: s.ok, code: s.code, tainted: s.tainted, spent: sigf(s.spent), delivered: sigf(s.delivered), sim_rate: sigf(s.rate, 7), pred_out: sigf(pred), pred_err_bps: pred && s.ok ? sigf((s.delivered / pred - 1) * 1e4, 4) : null });
       }
+      // tel* (e.g. telCAN_NOT_QUEUE: the public account has queued txs) is about the borrowed account, not the route:
+      // swap that account out for another offer-free holder before the next round.
+      if (sims.length && sims.every((x) => /^tel/.test(x.code || ""))) await this.replaceAccount(c.A, c.B);
       const best = cands[0];
       let pf = null;
       try { pf = await V.pathfinderSim(this.rpc, this.ctx, { A: c.A, B: c.B, predOut: best.out }); } catch (e) { pf = { ok: false, code: e.message.slice(0, 80) }; }
@@ -118,6 +122,17 @@ class RouterRunner {
       this.out.write({ t: "rv_err", ts: new Date().toISOString(), A: c.A, B: c.B, size_xrp: c.size, msg: e.message.slice(0, 160) });
       return null;
     } finally { this.busy = false; }
+  }
+
+  async replaceAccount(A, B) {
+    const acc = V.accountsFor(this.ctx, A, B); if (!acc) return;
+    this.bad = this.bad || new Set(); this.bad.add(acc.src);
+    const avoid = new Set([...this.bad, ...Object.values(this.ctx.src), ...Object.values(this.ctx.dst)]);
+    const Sd = require("../simulate");
+    if (A === "XRP") { const d = await Sd.cleanDest(this.rpc, B, 0, avoid); if (d) this.ctx.dst[B] = d.acct; else delete this.ctx.dst[B]; }
+    else { const px = this.ctx.px && this.ctx.px[A]; const sN = await Sd.cleanSource(this.rpc, A, 250 * (px || 1) * 3, avoid); if (sN) this.ctx.src[A] = sN.acct; else delete this.ctx.src[A]; }
+    this.counts.acct_swaps = (this.counts.acct_swaps || 0) + 1;
+    this.log(`router: swapped account for ${A}>${B} after tel* result`);
   }
 
   status() {
