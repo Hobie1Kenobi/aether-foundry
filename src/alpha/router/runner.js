@@ -30,6 +30,7 @@ class RouterRunner {
     this.tr = o.transferRate || {};
     this.out = o.out || new RotatingJsonl(this.dir, { prefix: "router", capMb: o.capMb || 120 });
     this.snapEvery = o.snapEvery || 15;
+    this.hystBps = o.hystBps === undefined ? 1 : o.hystBps;
     this.combos = R.combos(this.pairs);
     this.winners = {}; this.lastRank = {}; this.prev = null; this.ledN = 0;
     this.calFile = path.join(this.dir, "calibration.json");
@@ -47,20 +48,23 @@ class RouterRunner {
     const t0 = Date.now();
     this.ledN += 1; this.counts.led += 1;
     const snap = this.ledN % this.snapEvery === 0;
+    const ts = led.ts || (led.rx ? new Date(led.rx).toISOString() : new Date().toISOString());
     for (const c of this.combos) {
       const r = R.rank(led, this.pairs, this.tr, c.A, c.B, c.size, { cal: this.cal });
       if (!r || !r.best) continue;
       const k = this.combosKey(c);
       this.lastRank[k] = r;
-      const w = r.best.kind; const prevW = this.winners[k];
+      // hysteresis: the incumbent keeps the title unless the challenger beats it by > HYST_BPS (ties/noise are not changes)
+      const prevW = this.winners[k]; let w = r.best.kind;
+      if (prevW !== undefined && prevW !== w) { const inc = r._routes.find((x) => x.kind === prevW); if (inc && (r.best.out / inc.out_adj - 1) * 1e4 < this.hystBps) w = prevW; }
       if (prevW !== undefined && prevW !== w) {
-        const row = { t: "rw", L: led.L, ts: led.ts, A: c.A, B: c.B, size_xrp: c.size, from: prevW, to: w, best_vs_book_bps: r.best_vs_book_bps };
+        const row = { t: "rw", L: led.L, ts, A: c.A, B: c.B, size_xrp: c.size, from: prevW, to: w, best_vs_book_bps: r.best_vs_book_bps };
         this.out.write(row); this.counts.rw += 1; this.recentChanges.push(k); if (this.recentChanges.length > 50) this.recentChanges.shift();
       }
       this.winners[k] = w;
-      if (snap) { this.out.write({ t: "rs", L: led.L, ts: led.ts, A: c.A, B: c.B, size_xrp: c.size, best: w, parts: r.best.parts ? r.best.parts.map((p) => [p.kind, +p.frac.toFixed(2)]) : undefined, out: sigf(r.best.out), amt_in: sigf(r.amt_in), best_vs_book_bps: r.best_vs_book_bps, best_vs_direct_bps: r.best_vs_direct_bps, loss_vs_fair_bps: r.loss_vs_fair_bps, top: r.top.slice(0, 3).map((x) => [x.kind, x.out]), n: r.n_routes }); this.counts.rs += 1; }
+      if (snap) { this.out.write({ t: "rs", L: led.L, ts, A: c.A, B: c.B, size_xrp: c.size, best: w, model_top: r.best.kind, parts: r.best.parts ? r.best.parts.map((p) => [p.kind, +p.frac.toFixed(2)]) : undefined, out: sigf(r.best.out), amt_in: sigf(r.amt_in), best_vs_book_bps: r.best_vs_book_bps, best_vs_direct_bps: r.best_vs_direct_bps, loss_vs_fair_bps: r.loss_vs_fair_bps, top: r.top.slice(0, 3).map((x) => [x.kind, x.out]), n: r.n_routes }); this.counts.rs += 1; }
     }
-    if (this.prev && led.L === this.prev.L + 1) for (const row of D.flowRows(led, this.prev, this.pairs, this.tr)) { this.out.write(row); this.counts.df += 1; }
+    if (this.prev && led.L === this.prev.L + 1) for (const row of D.flowRows(led, this.prev, this.pairs, this.tr)) { if (!row.ts) row.ts = ts; this.out.write(row); this.counts.df += 1; }
     if (this.ledN % 15 === 0) D.fairSample(led, this.pairs, this.fairSamples);
     this.prev = led;
     this.counts.model_ms = Date.now() - t0;

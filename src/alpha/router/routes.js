@@ -132,7 +132,9 @@ function rank(led, pairs, tr, A, B, sizeXrp, opts) {
     r.out_adj = r.out * r.factor;
     r.net_xrp_out = pxB ? r.out_adj * pxB - NET_FEE_XRP : null;
   }
-  priced.sort((x, y) => y.out_adj - x.out_adj);
+  // best output first; exact ties go to the simpler route (fewer hops, no split), then book > direct > amm (same tx)
+  const simp = (r) => (r.parts ? 10 : 0) + (r.hops ? r.hops.length : 1) + ({ book: 0, direct: 0.1, amm: 0.2 }[r.kind] || 0);
+  priced.sort((x, y) => (Math.abs(y.out_adj / x.out_adj - 1) > 1e-9 ? y.out_adj - x.out_adj : simp(x) - simp(y)));
   const book = priced.find((r) => r.kind === "book");
   const direct = priced.find((r) => r.kind === "direct");
   const best = priced[0] || null;

@@ -130,6 +130,11 @@ test("runner: winner changes logged, snapshots written, verify round simulates t
   const rows = fs.readdirSync(dir).filter((f) => f.startsWith("router-")).flatMap((f) => fs.readFileSync(path.join(dir, f), "utf8").trim().split("\n").map((l) => JSON.parse(l)));
   assert.ok(rows.some((r) => r.t === "rw" && r.A === "USD_BS" && r.B === "USD_GH" && r.from === "via:XRP"));
   assert.ok(rows.some((r) => r.t === "rs"));
+  assert.ok(rows.every((r) => typeof r.ts === "string" && !Number.isNaN(Date.parse(r.ts))));
+  // hysteresis: a sub-bp challenger does not unseat the incumbent
+  const h = new RouterRunner({ pairs: P, dir: fs.mkdtempSync(path.join(os.tmpdir(), "rh-")), transferRate: TR, hystBps: 1e6 });
+  h.onLed(world(1)); h.onLed(world(3, { bk })); h.out.close();
+  assert.strictEqual(h.winners["USD_BS>USD_GH|75"], "via:XRP"); assert.strictEqual(h.counts.rw, 0);
   assert.ok(row && row.t === "rv" && row.sims.length >= 1 && row.sims.length <= 3);
   assert.ok(row.pf.ok); assert.ok(row.gain_vs_pf_bps !== null);
   assert.ok(calls.filter((m) => m === "simulate").length <= 4 && calls.includes("ripple_path_find"));
