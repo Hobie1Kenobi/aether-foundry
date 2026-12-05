@@ -15,6 +15,7 @@ const bt = require("./backtest");
 const L = require("./learn");
 const { readAll } = require("./store");
 const { BridgeScanner, summarizeClosed, median } = require("./bridge-detect");
+const { routerSection, routerLine } = require("./router/report");
 
 const REPO = path.join(__dirname, "..", "..");
 const LABEL = "mainnet READ-ONLY shadow research; simulated, no orders, not revenue";
@@ -53,6 +54,7 @@ function run(opts) {
   const arbAmm = bt.arbFromOpps(det.opps, "amm_clob", led);
   const arbLoop = bt.arbFromOpps(det.opps, "loop", led);
   const bridge = bridgeSection(loaded, led, tr, data, now - hours * 3.6e6);
+  let router = null; try { router = routerSection(data, now - hours * 3.6e6, { learn: !!o.learn }); } catch (e) { router = { error: e.message }; }
 
   // mistakes ledger (perps sandbox + shadow MM history)
   const perpsPolicy = JSON.parse(fs.readFileSync(path.join(REPO, "policy", "perps-sandbox.json"), "utf8"));
@@ -95,7 +97,7 @@ function run(opts) {
   const rep = { label: LABEL, at: new Date().toISOString(), window_hours: det.summary.ledgers ? +((led[led.length - 1].rx - led[0].rx) / 3.6e6).toFixed(2) : 0,
     gaps_in_recording: loaded.gaps.length, transfer_rates: tr, cex_feed: feed, detectors: det.summary,
     backtests: { passive_mm: mmRuns, passive_mm_best: bestMM, passive_mm_capacity: mmCap, passive_mm_competition_haircut: realism, cex_lead_taker: sniperRuns, cex_lead_best: bestSn, cex_lead_capacity: snCap, amm_clob_arb: arbAmm, loop_arb: arbLoop },
-    bridge: Object.assign({}, bridge, { missed: undefined, missed_count: bridgeMissed.length }), mistakes: msum, learning: learn, proposals: props };
+    bridge: Object.assign({}, bridge, { missed: undefined, missed_count: bridgeMissed.length }), router, mistakes: msum, learning: learn, proposals: props };
   writeJson(path.join(data, "reports", "latest.json"), rep);
   const line = dailyLine(rep);
   fs.writeFileSync(path.join(data, "reports", "daily-line.txt"), `${line}\n`);
@@ -114,6 +116,7 @@ function dailyLine(rep) {
     mm ? `best paper MM ${mm.params.half_spread_bps}bps/${mm.params.ref}: ${mm.edge_vs_hold_xrp} XRP edge (${mm.per_day_pct_of_book}%/day of 1,000 XRP), DD ${mm.max_drawdown_pct}%;` : "",
     sn ? `CEX-lead taker: ${sn.edge_vs_hold_xrp} XRP over ${sn.fills} trades.` : "",
     bridgeLine(rep.bridge),
+    routerLine(rep.router),
     feedLine(rep.cex_feed)].filter(Boolean).join(" ");
 }
 

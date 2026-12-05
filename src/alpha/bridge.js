@@ -24,6 +24,9 @@ const PF_EVERY_MS = Number(process.env.BRIDGE_PF_EVERY_MS || 15000);
 // path_find is expensive (xrplcluster's unit quota rejects it under load), so it gets its own socket: s2 first, xrplcluster as failover.
 const PF_HOSTS = ["wss://s2.ripple.com", "wss://xrplcluster.com"];
 const CAP_MB = Number(process.env.BRIDGE_CAP_MB || 300);
+const ROUTER_DIR = path.join(DIR, "router");
+const ROUTER_CAP_MB = Number(process.env.ROUTER_CAP_MB || 120);
+const ROUTER_VERIFY_MS = Number(process.env.ROUTER_VERIFY_MS || 20000);
 
 function dustFilter(led) {
   for (const [pid, bk] of Object.entries(led.bk || {})) {
@@ -60,6 +63,7 @@ class BridgeSink {
       dustFilter(rec);
       for (const r of this.scanner.step(rec)) this.writeRow(r);
       this.counts.led += 1; this.lastLed = rec;
+      if (this.onLed) { try { this.onLed(rec); } catch (e) { this.counts.router_err = (this.counts.router_err || 0) + 1; this.routerErr = e.message; } }
     } else if (rec.t === "gap") {
       for (const r of this.scanner.closeAll(0, "feed_gap")) this.writeRow(r);
     }
@@ -138,6 +142,15 @@ async function main() {
   const sink = new BridgeSink({ pairs });
   const log = (s) => process.stdout.write(`${new Date().toISOString()} ${s}\n`);
   const rec = new Recorder({ hosts: C.BRIDGE_WSS, pairs: C.BRIDGE_PAIRS, writer: sink, statusFile: path.join(DIR, "feed-status.json"), log });
+  // Route optimizer + direct-book flow (router/). Verification: unsigned simulate over the simulate desk's guarded HTTPS Rpc.
+  let router = null;
+  if (process.env.BRIDGE_ROUTER !== "off") {
+    const { RouterRunner } = require("./router/runner");
+    const { Rpc } = require("./simulate");
+    router = new RouterRunner({ pairs, dir: ROUTER_DIR, capMb: ROUTER_CAP_MB, kill: KILL, log, rpc: process.env.ROUTER_VERIFY === "off" ? null : new Rpc({ gapMs: Math.max(400, Number(process.env.ROUTER_GAP_MS || 500)) }) });
+    sink.onLed = (led) => { router.tr = sink.scanner.tr; router.onLed(led); };
+    const vt = setInterval(() => { router.verifyOnce().catch(() => {}); }, ROUTER_VERIFY_MS); vt.unref();
+  }
   const combos = pfCombos(pairs); let ci = 0; let pfBackoffUntil = Date.now() + 60000; // let the book bootstrap finish first
   let pfWs = null; let pfHost = 0; let pfBusy = false;
   const pfSocket = async () => {
@@ -169,6 +182,7 @@ async function main() {
     s.pid = process.pid; s.host = rec.host; s.paused = fs.existsSync(KILL); s.started = new Date(started).toISOString();
     s.bridge_dir_mb = +(b / 1048576).toFixed(2); s.mb_per_hour_compressed_and_raw = +(((b - bytes0) / 1048576) / Math.max((Date.now() - started) / 3600e3, 1 / 60)).toFixed(3);
     s.feed = { ledgers: rec.stats.ledgers, reconnects: rec.stats.reconnects, errors: rec.stats.errors, last_ledger: rec.lastLedger, recon: [rec.stats.recon_match, rec.stats.recon_checks] };
+    if (router) { const rs = router.status(); s.router = { counts: rs.counts, rpc: rs.rpc, router_dir_mb: +(dirBytes(ROUTER_DIR) / 1048576).toFixed(2) }; try { fs.writeFileSync(path.join(ROUTER_DIR, "status.json.tmp"), JSON.stringify(Object.assign({ ts: new Date().toISOString(), pid: process.pid, label: "router: model + unsigned simulate only; nothing signed or submitted" }, rs), null, 1)); fs.renameSync(path.join(ROUTER_DIR, "status.json.tmp"), path.join(ROUTER_DIR, "status.json")); } catch (_) { /* ignore */ } }
     try { fs.writeFileSync(path.join(DIR, "summary.json.tmp"), JSON.stringify(s, null, 1)); fs.renameSync(path.join(DIR, "summary.json.tmp"), path.join(DIR, "summary.json")); } catch (_) { /* ignore */ }
   }, 30000);
   statusTimer.unref();

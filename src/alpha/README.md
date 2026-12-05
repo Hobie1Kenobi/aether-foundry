@@ -51,3 +51,26 @@ without a ticker), and falls back to Coinbase REST and Kraken, flagged as `sourc
 open with no close event after a ~52 s event-loop hiccup, and nothing watched for a silent stall, so
 `cbw` froze at 0.7798/0.7799 for 26+ hours while REST/Kraken stayed fresh. `cexMid` already ignored
 `cbw` older than 15 s; the watchdog is what actually brings the websocket back.
+
+## Route optimizer + direct-book flow (src/alpha/router/, runs inside the bridge process)
+
+MAINNET READ-ONLY. Model work is pure; verification is **unsigned `simulate`** + `ripple_path_find` over HTTPS:443 through
+the simulate desk's guarded `Rpc` (allow-listed methods, no sign/submit, no key or signature fields), >= 400 ms between calls.
+
+- `routes.js`: for A->B at 25/75/250 XRP-eq (plus 1,000 for XRP<->RLUSD) enumerates direct CLOB, AMM-only, book+AMM, 2-hop via
+  XRP/RLUSD/USD.BS/USD.GH/EUR.GH, 3-hop, and 2-3-way splits over routes that share no book (10% grid; the direct book is always
+  a split candidate). TransferRate on every IOU sent, AMM fee in pool math, 12-drop fee. Learned calibration factors
+  (simulated/predicted, EMA, outliers ignored, applied after 3 observations) re-rank routes.
+- `verify.js`: unsigned Payment per route (default path; `Paths` + tfNoRippleDirect for forced routes; multiple paths for
+  splits), partial payment, SendMax = model input; XRP legs are self-payments. Pathfinder comparison every round.
+- `runner.js`: per ledger ranks every combo, writes `rw` (winner change) and `rs` (snapshot every 15 ledgers) rows and `df`
+  (direct-book consumption) rows to `alpha-data/bridge/router/router-*.jsonl`; every 20 s verifies one combo (winner changes
+  first): top 1-3 distinct transactions + pathfinder (`rv` rows), updates `router/calibration.json`. ALPHA-PAUSE stops it.
+- `directflow.js`: every Payment/OfferCreate that consumed IOU/IOU offers vs the XRP-bridged fair and the executable bridge
+  for the same size; per-owner earnings/day; naive-taker share; "be the offer" backtest net of TransferRate, exit through
+  XRP and parity-vol inventory risk.
+- `backfill.js`: recorder raw replay (USD books) + account_tx of current EUR.GH resting owners (3 days) ->
+  `router/directflow-backfill.json`.
+- `report.js`: router section + daily line; learner memory `learning/router-winners.json` (pair|size|CT hour),
+  `router-changes.jsonl`, `router-calibration.jsonl`.
+Env: `BRIDGE_ROUTER=off`, `ROUTER_VERIFY=off`, `ROUTER_VERIFY_MS` (20000), `ROUTER_GAP_MS` (500, min 400), `ROUTER_CAP_MB` (120).

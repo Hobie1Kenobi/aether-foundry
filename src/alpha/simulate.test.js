@@ -11,7 +11,7 @@ const A = C.ASSETS.RLUSD; const B = C.ASSETS.USD_GH;
 const line = (lowAcct, highAcct, cur, before, after) => ({ ModifiedNode: { LedgerEntryType: "RippleState", FinalFields: { Balance: { currency: cur, issuer: "rrrrrrrrrrrrrrrrrrrrBZbvji", value: String(after) }, LowLimit: { issuer: lowAcct }, HighLimit: { issuer: highAcct } }, PreviousFields: { Balance: { currency: cur, issuer: "rrrrrrrrrrrrrrrrrrrrBZbvji", value: String(before) } } } });
 
 test("guard: only unsigned Payment/OfferCreate simulate; no submit/sign, keys, blobs or signatures; approved hosts only", () => {
-  assert.deepStrictEqual([...S.ALLOWED_METHODS].sort(), ["account_lines", "account_offers", "book_offers", "ripple_path_find", "server_info", "simulate"]);
+  assert.deepStrictEqual([...S.ALLOWED_METHODS].sort(), ["account_lines", "account_offers", "account_tx", "book_offers", "ripple_path_find", "server_info", "simulate"]);
   for (const m of ["submit", "submit_multisigned", "sign", "sign_for", "wallet_propose", "tx"]) assert.throws(() => S.assertSafe(m, {}), /refused/);
   const tx = { TransactionType: "Payment", Account: SRC, Destination: DST, Amount: "1" };
   assert.doesNotThrow(() => S.assertSafe("simulate", { tx_json: tx }));

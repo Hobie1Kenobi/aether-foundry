@@ -20,7 +20,7 @@ const path = require("node:path");
 const C = require("./config");
 
 const ALLOWED_HOSTS = Object.freeze(["xrplcluster.com", "s2.ripple.com", "s1.ripple.com"]);
-const ALLOWED_METHODS = Object.freeze(["server_info", "book_offers", "account_offers", "account_lines", "ripple_path_find", "simulate"]);
+const ALLOWED_METHODS = Object.freeze(["server_info", "book_offers", "account_offers", "account_lines", "account_tx", "ripple_path_find", "simulate"]);
 const FORBIDDEN_KEY = /^(secret|seed|seed_hex|passphrase|key_type|tx_blob|private_key|offline|signers?|txnsignature|signingpubkey|signature|masterkey|master_key)$/i;
 const TF_PARTIAL = 0x00020000;
 const TF_NO_DIRECT = 0x00010000;
