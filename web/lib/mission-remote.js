@@ -99,7 +99,6 @@ async function fetchPublished(fetchImpl, now, opts) {
         accept: "application/vnd.github+json, application/json, text/plain, */*",
         "user-agent": "aether-foundry-desk",
       },
-      cache: "no-store",
       signal,
     });
   }

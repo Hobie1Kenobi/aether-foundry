@@ -1,5 +1,7 @@
 import { loadDeskStatus } from "@/lib/load-desk-status";
 
+import { cacheControlFor } from "@/lib/cache-headers";
+
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
@@ -16,8 +18,9 @@ const HEADERS = {
  */
 export async function GET() {
   const body = await loadDeskStatus();
+  const status = body.network == null ? 502 : 200;
   return Response.json(body, {
-    status: body.network == null ? 502 : 200,
-    headers: HEADERS,
+    status,
+    headers: { ...HEADERS, "Cache-Control": cacheControlFor(status) },
   });
 }

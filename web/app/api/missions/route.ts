@@ -1,5 +1,7 @@
 import { publicMissionResponse } from "@/lib/missions-public";
 
+import { cacheControlFor } from "@/lib/cache-headers";
+
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
@@ -14,7 +16,10 @@ function json(status: number, body: unknown) {
 
 export async function GET() {
   const result = await publicMissionResponse("GET", "feed");
-  return json(result.status, result.body);
+  return Response.json(result.body, {
+    status: result.status,
+    headers: { ...HEADERS, "Cache-Control": cacheControlFor(result.status) },
+  });
 }
 
 export async function POST() {

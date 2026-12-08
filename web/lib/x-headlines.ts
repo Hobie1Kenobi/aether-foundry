@@ -289,7 +289,6 @@ export async function fetchXHeadlines(
         authorization: `Bearer ${token}`,
         "user-agent": "AetherFoundryDesk/1.0",
       },
-      cache: "no-store",
       redirect: "error",
       signal: AbortSignal.timeout(X_HEADLINE_TIMEOUT_MS),
     });

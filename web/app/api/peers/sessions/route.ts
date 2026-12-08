@@ -1,5 +1,7 @@
 import { loadNetChat } from "@/lib/net-chat";
 
+import { cacheControlFor } from "@/lib/cache-headers";
+
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
@@ -24,6 +26,6 @@ export async function GET() {
       note: surface.note,
       sessions: surface.sessions,
     },
-    { headers: HEADERS }
+    { headers: { ...HEADERS, "Cache-Control": cacheControlFor(200) } }
   );
 }

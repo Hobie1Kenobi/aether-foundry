@@ -416,7 +416,6 @@ async function rpc(fetchImpl, url, method, params) {
     method: "POST",
     headers: { "content-type": "application/json", accept: "application/json" },
     body: JSON.stringify({ method, params: [params] }),
-    cache: "no-store",
     signal: AbortSignal.timeout(8000),
   });
   let body;
@@ -448,7 +447,6 @@ async function getText(fetchImpl, url) {
   const res = await fetchImpl(url, {
     method: "GET",
     headers: { accept: "application/json, text/plain, */*" },
-    cache: "no-store",
     signal: AbortSignal.timeout(8000),
   });
   const text = await res.text();
@@ -495,7 +493,6 @@ async function mainGitFiles(fetchImpl, opts) {
       accept: "application/vnd.github+json",
       "user-agent": "aether-foundry-desk",
     },
-    cache: "no-store",
     signal: AbortSignal.timeout(8000),
   });
   const text = await res.text();

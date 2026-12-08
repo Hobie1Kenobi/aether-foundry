@@ -1,6 +1,8 @@
 import { loadDeskStatus } from "@/lib/load-desk-status";
 import { buildWall, downWall } from "@/lib/wall";
 
+import { cacheControlFor } from "@/lib/cache-headers";
+
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
@@ -20,7 +22,7 @@ export async function GET() {
   try {
     const status = await loadDeskStatus().catch(() => null);
     const payload = await buildWall({ status, fetch });
-    return Response.json(payload, { headers: HEADERS });
+    return Response.json(payload, { headers: { ...HEADERS, "Cache-Control": cacheControlFor(200) } });
   } catch {
     return Response.json(downWall(), { status: 503, headers: HEADERS });
   }

@@ -2,8 +2,8 @@ import { WallOfChange } from "@/components/wall-of-change";
 import { loadDeskStatus } from "@/lib/load-desk-status";
 import { buildWall } from "@/lib/wall";
 
-export const dynamic = "force-dynamic";
-export const revalidate = 0;
+// ISR: render at most once per 5 min per region. Fast Origin Transfer cost control.
+export const revalidate = 300;
 
 export const metadata = {
   title: "Wall of Change — Aether Foundry Desk",

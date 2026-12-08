@@ -1,7 +1,7 @@
 import { DeskCards } from "@/components/DeskCards";
 
-export const dynamic = "force-dynamic";
-export const revalidate = 0;
+// ISR: render at most once per 5 min per region. Fast Origin Transfer cost control.
+export const revalidate = 300;
 
 export default function DeskPage() {
   return (

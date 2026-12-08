@@ -711,7 +711,6 @@ test("x recent search maps posts, drops noise, and caches without the bearer", a
     assert.equal(String(input).includes("next_token"), false);
     assert.equal(init?.method, "GET");
     assert.equal(init?.redirect, "error");
-    assert.equal(init?.cache, "no-store");
     assert.equal(Boolean(init?.signal), true);
     const headers = init?.headers as Record<string, string>;
     assert.equal(headers.authorization, `Bearer ${X_TOKEN}`);

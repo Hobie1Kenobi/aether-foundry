@@ -87,7 +87,6 @@ async function postRpc<T extends RpcErrorBody>(
       Accept: "application/json",
     },
     body: JSON.stringify({ method, params: [params] }),
-    cache: "no-store",
     signal: AbortSignal.timeout(RPC_TIMEOUT_MS),
   });
 
@@ -545,7 +544,6 @@ export async function fetchValidatedTransaction(hash: string): Promise<
         method: "tx",
         params: [{ transaction: hash, binary: false }],
       }),
-      cache: "no-store",
       signal: AbortSignal.timeout(RPC_TIMEOUT_MS),
     });
     let bodyResult: (RpcErrorBody & Record<string, unknown>) | undefined;
