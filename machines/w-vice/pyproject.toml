@@ -1,0 +1,9 @@
+[project]
+name = "w-vice"
+version = "0.1.0"
+description = "W-VICE 560 AM — Automated satirical AM talk radio pipeline for Aether Foundry"
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]

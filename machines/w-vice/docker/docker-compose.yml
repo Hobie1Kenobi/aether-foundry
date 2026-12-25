@@ -1,0 +1,56 @@
+# Phase 3 Streaming & Listener Page Scaffold for W-VICE 560 AM
+# Do NOT launch until Hobie approves the Phase 1 sample hours.
+# Provide ICECAST_SOURCE_PASSWORD and ICECAST_ADMIN_PASSWORD via local .env (never commit secrets).
+
+services:
+  icecast:
+    image: pltnk/icecast2:latest
+    container_name: w-vice-icecast
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./icecast.xml:/etc/icecast2/icecast.xml.tmpl:ro
+      - ./icecast-entrypoint.sh:/icecast-entrypoint.sh:ro
+    environment:
+      - ICECAST_SOURCE_PASSWORD=${ICECAST_SOURCE_PASSWORD:-change-me-local}
+      - ICECAST_ADMIN_PASSWORD=${ICECAST_ADMIN_PASSWORD:-change-me-local}
+    entrypoint: ["/bin/sh", "/icecast-entrypoint.sh"]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8000/status-json.xsl || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  playout:
+    image: python:3.13-slim
+    container_name: w-vice-playout
+    restart: unless-stopped
+    depends_on:
+      icecast:
+        condition: service_healthy
+    working_dir: /app
+    volumes:
+      - ..:/app
+    environment:
+      - ICECAST_HOST=icecast
+      - ICECAST_PORT=8000
+      - ICECAST_MOUNT=/w-vice-560.mp3
+      - ICECAST_SOURCE_PASSWORD=${ICECAST_SOURCE_PASSWORD:-change-me-local}
+      - BUFFER_TARGET_HOURS=5
+    command: >
+      sh -c "apt-get update -qq && apt-get install -y -qq ffmpeg &&
+             pip install -q -r requirements.txt &&
+             python docker/playout_worker.py"
+
+  listener-web:
+    image: nginx:alpine
+    container_name: w-vice-web
+    restart: unless-stopped
+    ports:
+      - "8080:80"
+    volumes:
+      - ./web:/usr/share/nginx/html:ro
+      - ./web/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      - icecast

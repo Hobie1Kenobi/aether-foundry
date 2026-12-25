@@ -37,3 +37,7 @@ artifacts/
 
 # Isolated Axelar bridge wallet book. Public addresses only, still untracked.
 machines/axelar-its-bridge/wallets.json
+
+# W-VICE 560 AM rendered audio & TTS cache (large binaries)
+machines/w-vice/output/
+machines/w-vice/cache/
