@@ -88,7 +88,18 @@ function stepLedger(state, input, policy, cfg) {
   const nowIso = new Date(input.now).toISOString();
   const mid = input.mid;
   if (!state.variant) state.variant = sim.newVariant(vdef, mid || 1, policy, nowIso);
-  const st = state.variant;
+  let st = state.variant;
+  // RUN2 fix (2026-12-29): a fresh HS08CB wallet is seeded at a placeholder mid of 0.78 before any market
+  // data arrives, so its starting RLUSD (and equity baseline) is wrong at any other price. Before its first
+  // fill, re-seed it 50/50 at the first real DEX mid so it starts as a true 1,000 XRP wallet like HS20/30/40.
+  if (st.start && st.start.mid === 0.78 && st.start.placeholder_seed !== false && !(st.fills > 0) && mid > 0 && Math.abs(mid - 0.78) > 1e-9) {
+    const fresh = sim.newVariant(vdef, mid, policy, st.start.ts || nowIso);
+    fresh.start.placeholder_seed = false;
+    fresh.seed_note = "re-seeded 50/50 at first real mid (placeholder 0.78 replaced)";
+    state.variant = fresh; st = fresh;
+  } else if (st.start && st.start.mid === 0.78 && st.start.placeholder_seed === undefined && st.fills > 0) {
+    st.start.placeholder_seed = false;
+  }
   // Keep quote objects in the L3 shape (rem, ahead, placed_ledger) on st.quotes.
   if (st.quotes) for (const q of st.quotes) { if (q.rem === undefined) q.rem = q.size; if (q.placed_ledger === undefined) q.placed_ledger = q.placed_ledger; }
 
